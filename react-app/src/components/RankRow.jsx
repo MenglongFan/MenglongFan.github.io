@@ -8,7 +8,7 @@ import CountUp from './CountUp'
  * 外层卡片由调用方决定：积分榜用 SpotlightCard（带聚光 + 可展开），
  * 赛季查看用 .rank-item-static（纯静态玻璃块）。
  */
-export default function RankRow({ player, rank, maxScore = 1, animateIndex = 0 }) {
+export default function RankRow({ player, rank, maxScore = 1, animateIndex = 0, expandable = false }) {
   const pct = Math.round(((player.total_score || 0) / maxScore) * 100)
   return (
     <div
@@ -32,6 +32,11 @@ export default function RankRow({ player, rank, maxScore = 1, animateIndex = 0 }
         <CountUp to={player.total_score || 0} from={0} duration={0.7} />
         <span className="unit">分</span>
       </span>
+      {expandable && (
+        <svg className="expand-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      )}
     </div>
   )
 }

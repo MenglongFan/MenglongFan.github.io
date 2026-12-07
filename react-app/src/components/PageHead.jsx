@@ -25,7 +25,7 @@ export default function PageHead({ eyebrow, meta, title, sub, muted = false }) {
 
       <h1 className={muted ? 'hd-title grad-text dim' : 'hd-title grad-text'}>{title}</h1>
 
-      <p className="hd-sub">{sub ? <span className="shiny">{sub}</span> : null}</p>
+      <p className="hd-sub">{sub || null}</p>
     </header>
   )
 }

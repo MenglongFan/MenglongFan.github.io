@@ -110,13 +110,26 @@ export default function StandingsPage() {
   )
 
   // ---------- 加载中 ----------
+  // 骨架屏与真实视图 1:1 对齐：顶部榜首卡占位 + 下方合并榜单面板，避免加载完成时布局跳变
   if (loading) {
     return (
       <>
         <PageHead eyebrow="积分榜" meta="读取中" title="国战积分" sub="正在同步本赛季战绩" />
-        <div className="standings">
-          {Array(5).fill(0).map((_, i) => (
+        <div className="skeleton-hero">
+          <div className="skeleton-bar skeleton-badge" />
+          <div className="skeleton-hero-body">
+            <div className="skeleton-bar skeleton-hero-avatar" />
+            <div className="skeleton-hero-info">
+              <div className="skeleton-bar skeleton-hero-name" />
+              <div className="skeleton-bar skeleton-hero-meta" />
+            </div>
+            <div className="skeleton-bar skeleton-hero-score" />
+          </div>
+        </div>
+        <div className="standings skeleton-board">
+          {Array(4).fill(0).map((_, i) => (
             <div className="skeleton-row" key={i}>
+              <div className="skeleton-bar skeleton-rank" />
               <div className="skeleton-bar skeleton-avatar" />
               <div className="skeleton-bar skeleton-name" />
               <div className="skeleton-bar skeleton-score" />
@@ -227,9 +240,14 @@ export default function StandingsPage() {
               }
             }}
           >
-            <div className="hero-badge">
-              <Crown />
-              <span>{topTied ? '并列榜首' : '本季榜首'}</span>
+            <div className="hero-head">
+              <div className="hero-badge">
+                <Crown />
+                <span>{topTied ? '并列榜首' : '本季榜首'}</span>
+              </div>
+              <svg className="expand-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
             </div>
             <div className="hero-body">
               <Avatar url={champion.avatar_url} name={champion.name} className="hero-avatar" />
@@ -288,7 +306,7 @@ export default function StandingsPage() {
                 }
               }}
             >
-              <RankRow player={p} rank={rank} maxScore={maxScore} animateIndex={i} />
+              <RankRow player={p} rank={rank} maxScore={maxScore} animateIndex={i} expandable />
 
               <PlayerDetail playerId={p.id} open={open} details={details} />
             </SpotlightCard>
