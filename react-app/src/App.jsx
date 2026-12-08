@@ -84,8 +84,6 @@ function BottomNav() {
 
 // ============ App Layout ============
 function AppLayout() {
-  // 宽屏布局只给积分榜首页放宽容器，其余四个 tab 维持 560px（见 global.css 的 data-route 规则）。
-  const location = useLocation()
   return (
     <>
       {/* 背景三层：WebGL 流体 + 颗粒 + 渐晕 */}
@@ -99,7 +97,7 @@ function AppLayout() {
         sparkCount={9}
         duration={520}
       >
-        <div className="app" data-route={location.pathname}>
+        <div className="app">
           {/* 页头由各页自带 —— 五个 tab 的标题/副标题都不一样 */}
           <PageTransition>
             <Routes>
