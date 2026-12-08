@@ -43,6 +43,11 @@ function PlayerDetail({ playerId, open, details }) {
                       杀{d.kill_count}
                     </span>
                   ) : null}
+                  {/* 局号与赛季页明细同口径：日期只到分钟，同分钟两局靠它区分。
+                      旧 Worker 不返回 match_no，判空后不渲染，保持原样。 */}
+                  {d.match_no != null ? (
+                    <span className="d-no">第 {d.match_no} 局</span>
+                  ) : null}
                 </span>
                 <span className="d-date">
                   {d.played_at ? d.played_at.slice(5, 16).replace('T', ' ') : '—'}

@@ -600,6 +600,15 @@ export default {
 // 老对局不会被误标，也不用回填（ADR 0013 后补）。
         const stmt = env.DB.prepare(
           `SELECT m.id, m.played_at,
+             /* 赛季内局号：按 played_at 升序，最早=1、最新=N，与赛季页 matchNoById 同口径。
+                played_at 在 schema 里是 DEFAULT 而非 NOT NULL，历史局可能为 NULL，此时不给号。
+                同秒用 id 次级键，保证「最新一局编号最大」是严格全序。 */
+             CASE WHEN m.played_at IS NULL THEN NULL ELSE
+               (SELECT COUNT(*) FROM matches x
+                WHERE x.season_id = m.season_id
+                  AND (x.played_at < m.played_at
+                    OR (x.played_at = m.played_at AND x.id <= m.id)))
+             END AS match_no,
              (SELECT COUNT(*) FROM match_results x
                WHERE x.match_id = mr.match_id AND x.score > mr.score) + 1 AS rank,
              mr.is_survivor, mr.score,

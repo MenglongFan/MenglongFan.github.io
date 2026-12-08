@@ -588,7 +588,7 @@ input{font-family:inherit;}
 }
 .detail-row .d-left{display:flex;align-items:center;gap:7px;min-width:0;}
 /* 存亡章 + 局号 打包成一组：宽屏时和日期并排，窄屏时整组留在第一行、日期换到第二行
-   （见文件底部 @media(max-width:360px)） */
+   （竖排规则唯一来源：文件底部 @media(max-width:400px)） */
 .detail-row .d-top{display:flex;align-items:center;gap:7px;min-width:0;}
 .detail-row .d-date{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 /* 局号：日期只到分钟，同一分钟内开的两局会显示成一样的两行，局号才是这一行的身份。
@@ -2014,6 +2014,14 @@ input{font-family:inherit;}
   .hero-avatar{width:54px;height:54px;}
   .hero-name{font-size:20px;}
   .prize-total .amount{font-size:44px;}
+  /* 逐局明细竖排：存亡章 + 局号留在第一行，日期换到第二行并缩进 27px 对齐印章。
+     这是唯一来源，两档原因共用一条规则：
+     · ≤360px 行内排需 ~226px，320px 下容器仅 ~180px，日期会被压到 17px；
+     · 361–400px 局号进来后 .d-top 达 136px、容器仅 128px（实测 390px 溢出 8px，
+       局号压住日期、日期还被省略 4px）。
+     挂在已有的 400px 断点，不压字号、不另造断点。 */
+  .detail-row .d-left{flex-direction:column;align-items:flex-start;gap:2px;}
+  .detail-row .d-date{padding-left:27px;}
   /* 首亮按钮让行尾多占了约 40px。窄屏先收紧间距与控件尺寸把宽度还回来：
      320px 视口下 .sort-list 只有 242px（overlay 32 + 边框 2 + modal-body padding 44），
      而收紧前的行内固定项约 276px，不只是 .sort-name 归零，整行还会溢出约 34px，
@@ -2046,14 +2054,8 @@ input{font-family:inherit;}
   .rank-row{gap:10px;padding:11px 12px;}
   .rank-detail{padding-left:46px;}
   .rank-detail.show{padding-left:46px;}
-  /* 逐局明细在窄屏拆成两行：这一行内联排下来实测要约 226px，而明细行宽度只有
-     视口 − 140px 左右（overlay 32 + modal-body 44 + rank-detail 60 + 边框/滚动条若干），
-     320px 下只剩 180px，日期会被压到 17px，等于看不见。
-     内联排版要 ~366px 以上才够；360px 是 366px 以下唯一真实存在的机型宽度，
-     断点就挂在已有的 360px 上，不另造一个值。 */
-  .detail-row .d-left{flex-direction:column;align-items:flex-start;gap:2px;}
-  .detail-row .d-date{padding-left:27px;}  /* 27 = 存亡章 20 + gap 7，让日期对齐在局号下面 */
-  /* 行间距 10 -> 6：320px 时左组要 90px，分到 89px，差 1px 就够 .d-left 溢出。
+  /* 逐局明细的竖排规则统一在上方 @media(max-width:400px)，这里只做 ≤360px 的额外收紧。
+     行间距 10 -> 6：320px 时左组要 90px，分到 89px，差 1px 就够 .d-left 溢出。
      收紧间距让出 8px，不靠“刚好够”吃饭。 */
   .detail-row{gap:6px;}
   /* 第三枚印章让 .d-top 变宽：收紧间距 + 压小「杀N」，避免 320px 下把日期挤没。 */
@@ -2079,6 +2081,22 @@ input{font-family:inherit;}
 @media(min-width:640px){
   .hd-title{font-size:50px;}
   .bottom-nav-item svg{width:22px;height:22px;}
+}
+
+/* ==================================================================
+   宽屏积分榜：560px 容器在 1440 下只占 39%，默认 7 人时第 6 行起被护栏裁掉。
+   放宽容器和分两列必须一起做 —— 直接在 520px 内容宽里分两栏，每栏只有 248px，
+   .rank-row 的固定项（24+38+46+58+4×12 = 242px）会把姓名挤没（奖池页踩过，
+   教训记在 1397-1410）。height-guard 不改：两列后内容变矮，护栏自然够不着。
+   ================================================================== */
+@media(min-width:900px){
+  .app[data-route="/"]{max-width:980px;}
+  .app[data-route="/"] .standings:has(> .rank-item){
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    column-gap:12px;row-gap:0;    /* 纵向仍是发丝线连成一块板，不变成一叠卡 */
+    align-items:start;            /* 展开明细只撑高自己，不拉伸同行卡片 */
+  }
 }
 
 /* ==================================================================
