@@ -1921,6 +1921,7 @@ input{font-family:inherit;}
 }
 .bottom-nav-list{
   pointer-events:auto;
+  position:relative;            /* .nav-goo 的定位基准 */
   display:flex;gap:2px;
   width:100%;max-width:560px;
   padding:7px;
@@ -1933,29 +1934,22 @@ input{font-family:inherit;}
     0 -8px 44px rgba(var(--shade),0.55),
     inset 0 1px 0 rgba(255,255,255,0.06);
 }
-.bottom-nav-item{
-  position:relative;
-  flex:1;min-width:0;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;
-  gap:4px;
-  padding:9px 2px 7px;
-  cursor:pointer;
-  color:var(--paper-mute);
-  border-radius:16px;
-  transition:color .25s ease, background-color .25s ease;
-  border:none;
-  background:transparent;
-  font-family:var(--font-label);
+/* ---- 粘连融合层 ----
+   两个 blob + 一条 bridge 共用一个 SVG goo filter：模糊后 alpha 阈值化，
+   相邻形状在轮廓上连成一体。bridge 高度只有 blob 的 60%，拉伸时中间细、
+   两端粗，读起来是「液体被拉过去」而不是一根矩形条滑过去。 */
+.nav-goo-defs{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;}
+.nav-goo{
+  position:absolute;inset:0;z-index:0;pointer-events:none;
+  filter:url(#nav-goo-filter);
 }
-.bottom-nav-item:hover{color:var(--paper-dim);}
-/* 常驻流光：选中块固定在当前项、无滑动位移，内部一条斜向金带缓慢横穿。
-   底色用 background-color（可 transition），流光用 background-image（不可 transition），
-   两者分层，避免 transition 与 animation 争抢 background-position。
-   background-size 300% + 光带居中段，position 从 0% 到 100% 扫过一次，
-   首尾光带都在元素外，循环无跳变。面积约 100×50px，重绘代价可忽略。 */
-.bottom-nav-item.active{
-  color:var(--gold);
-  background-color:rgba(233,200,124,0.10);
+.nav-goo-blob,.nav-goo-bridge{
+  position:absolute;left:0;top:0;
+  will-change:transform,opacity;
+  /* goo filter 的 alpha 阈值化要求源完全不透明：alpha=0.1 会被 19*a-9 判成 0。
+     所以这里直接写「10% 鎏金叠在药丸底色上」的合成色 #231F1C，
+     静态观感与改造前的 rgba(233,200,124,0.10) 一致，源 alpha 却是 1。 */
+  background-color:#231F1C;
   background-image:linear-gradient(100deg,
     transparent 0%, transparent 38%,
     rgba(233,200,124,0.06) 44%,
@@ -1964,8 +1958,34 @@ input{font-family:inherit;}
     transparent 62%, transparent 100%);
   background-size:300% 100%;
   background-position:0% 0;
+}
+.nav-goo-blob{
+  border-radius:16px;
   animation:nav-flow 5s linear infinite;
 }
+.nav-goo-bridge{
+  border-radius:999px;
+  background-image:linear-gradient(90deg,
+    rgba(233,200,124,0.06), rgba(233,200,124,0.24), rgba(233,200,124,0.06));
+}
+
+.bottom-nav-item{
+  position:relative;z-index:1;
+  flex:1;min-width:0;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:4px;
+  padding:9px 2px 7px;
+  cursor:pointer;
+  color:var(--paper-mute);
+  border-radius:16px;
+  transition:color .25s ease;
+  border:none;
+  background:transparent;
+  font-family:var(--font-label);
+}
+.bottom-nav-item:hover{color:var(--paper-dim);}
+/* 选中态只负责文字/图标配色与顶部微光；高亮底色由 .nav-goo 承载并做形变 */
+.bottom-nav-item.active{color:var(--gold);}
 @keyframes nav-flow{
   from{background-position:0% 0;}
   to  {background-position:100% 0;}
@@ -2116,6 +2136,7 @@ input{font-family:inherit;}
   }
   /* 环绕光停在固定角度，不要转 */
   .hero .border-glow-card{animation:none;--cursor-angle:45deg;}
-  /* 流光停在中位：高亮保留，光带静止在可见位置 */
-  .bottom-nav-item.active{animation:none;background-position:50% 0;}
+  /* 流光停在中位：高亮保留，光带静止在可见位置。
+     GSAP 侧由 matchMedia 分支直接 snap，不播形变。 */
+  .nav-goo-blob{animation:none;background-position:50% 0;}
 }
