@@ -1942,15 +1942,33 @@ input{font-family:inherit;}
   cursor:pointer;
   color:var(--paper-mute);
   border-radius:16px;
-  transition:color .25s ease, background .25s ease;
+  transition:color .25s ease, background-color .25s ease;
   border:none;
   background:transparent;
   font-family:var(--font-label);
 }
 .bottom-nav-item:hover{color:var(--paper-dim);}
+/* 常驻流光：选中块固定在当前项、无滑动位移，内部一条斜向金带缓慢横穿。
+   底色用 background-color（可 transition），流光用 background-image（不可 transition），
+   两者分层，避免 transition 与 animation 争抢 background-position。
+   background-size 300% + 光带居中段，position 从 0% 到 100% 扫过一次，
+   首尾光带都在元素外，循环无跳变。面积约 100×50px，重绘代价可忽略。 */
 .bottom-nav-item.active{
   color:var(--gold);
-  background:rgba(233,200,124,0.10);
+  background-color:rgba(233,200,124,0.10);
+  background-image:linear-gradient(100deg,
+    transparent 0%, transparent 38%,
+    rgba(233,200,124,0.06) 44%,
+    rgba(233,200,124,0.24) 50%,
+    rgba(233,200,124,0.06) 56%,
+    transparent 62%, transparent 100%);
+  background-size:300% 100%;
+  background-position:0% 0;
+  animation:nav-flow 5s linear infinite;
+}
+@keyframes nav-flow{
+  from{background-position:0% 0;}
+  to  {background-position:100% 0;}
 }
 .bottom-nav-item.active::before{
   content:'';position:absolute;inset:-6px 6px auto;
@@ -2098,4 +2116,6 @@ input{font-family:inherit;}
   }
   /* 环绕光停在固定角度，不要转 */
   .hero .border-glow-card{animation:none;--cursor-angle:45deg;}
+  /* 流光停在中位：高亮保留，光带静止在可见位置 */
+  .bottom-nav-item.active{animation:none;background-position:50% 0;}
 }
