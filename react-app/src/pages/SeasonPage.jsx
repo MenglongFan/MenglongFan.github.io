@@ -565,7 +565,7 @@ function FineResult({ seasonName, fines, newBalance, onViewPrize }) {
         )}
         {fines.map((f) => (
           <div className="fine-item" key={f.player_id}>
-            <Avatar url={null} name={f.player_name} className="fine-avatar" />
+            <Avatar url={f.avatar_url} name={f.player_name} className="fine-avatar" />
             <span className="fine-name">{f.player_name}</span>
             <span className="fine-amount">{f.amount}元</span>
           </div>

@@ -101,7 +101,8 @@ function assignStandingsRanks(rows) {
 
 // 末尾三名罚金计算（含同分平摊）
 // 输入：积分榜（按 total_score 降序，即第一名在前）
-// 输出：[{ player_id, player_name, amount }]
+// 输出：[{ player_id, player_name, avatar_url, amount }]
+// avatar_url 随罚金响应一起返回，供结算弹窗的 Avatar 渲染；旧数据为 null 时前端退化为首字占位。
 //
 // 规则只有一条：**同分即同排名 —— 一个并列组共享「它所占据的那些档位」的金额之和，
 // 再整组平摊。**
@@ -150,6 +151,8 @@ function calculateBottomThreeFines(standings) {
         fines.push({
           player_id: asc[k].id,
           player_name: asc[k].name,
+          // 结算弹窗要显示头像；这里不带出去，前端只能拿首字占位顶上。
+          avatar_url: asc[k].avatar_url ?? null,
           amount: (base + (k - i < extra ? 1 : 0)) / 100,
         });
       }
@@ -262,7 +265,7 @@ async function settleSeason(db, seasonId) {
   if (season.status === 'ended') return { error: '赛季已结束', status: 400 };
 
   const { results: standings } = await db.prepare(
-    `SELECT p.id, p.name,
+    `SELECT p.id, p.name, p.avatar_url,
        SUM(mr.score) as total_score,
        COUNT(mr.id) as match_count,
        SUM(mr.is_survivor) as survival_count
