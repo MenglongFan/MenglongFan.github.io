@@ -1946,27 +1946,39 @@ input{font-family:inherit;}
 .nav-goo-blob,.nav-goo-bridge{
   position:absolute;left:0;top:0;
   will-change:transform,opacity;
-  /* goo filter 的 alpha 阈值化要求源完全不透明：alpha=0.1 会被 19*a-9 判成 0。
-     所以这里直接写「10% 鎏金叠在药丸底色上」的合成色 #231F1C，
-     静态观感与改造前的 rgba(233,200,124,0.10) 一致，源 alpha 却是 1。 */
+  /* goo filter 的 alpha 阈值化要求源完全不透明：半透明会被判成 0。
+     这里写「10% 鎏金叠在药丸底色上」的合成色 #231F1C，静态观感不变。 */
   background-color:#231F1C;
-  background-image:linear-gradient(100deg,
-    transparent 0%, transparent 38%,
-    rgba(233,200,124,0.06) 44%,
-    rgba(233,200,124,0.24) 50%,
-    rgba(233,200,124,0.06) 56%,
-    transparent 62%, transparent 100%);
-  background-size:300% 100%;
-  background-position:0% 0;
 }
 .nav-goo-blob{
   border-radius:16px;
-  animation:nav-flow 5s linear infinite;
+  /* 两条不同宽度的鎏金高光带慢速横穿：液态金属光泽，不是单条硬边亮线 */
+  background-image:linear-gradient(100deg,
+    transparent 0%, transparent 22%,
+    rgba(233,200,124,0.10) 28%,
+    rgba(246,227,180,0.32) 34%,
+    rgba(233,200,124,0.10) 40%,
+    transparent 46%,
+    transparent 60%,
+    rgba(233,200,124,0.08) 66%,
+    rgba(246,227,180,0.20) 71%,
+    rgba(233,200,124,0.08) 76%,
+    transparent 82%, transparent 100%);
+  background-size:260% 100%;
+  background-position:0% 0;
+  animation:nav-flow 4.2s linear infinite;
 }
 .nav-goo-bridge{
   border-radius:999px;
+  /* 两端与底色同色、中央鎏金高光；切换时 GSAP 把 position 从 0% 扫到 100% */
   background-image:linear-gradient(90deg,
-    rgba(233,200,124,0.06), rgba(233,200,124,0.24), rgba(233,200,124,0.06));
+    #231F1C 0%,
+    rgba(233,200,124,0.18) 24%,
+    rgba(246,227,180,0.42) 50%,
+    rgba(233,200,124,0.18) 76%,
+    #231F1C 100%);
+  background-size:300% 100%;
+  background-position:0% 50%;
 }
 
 .bottom-nav-item{
@@ -2124,6 +2136,72 @@ input{font-family:inherit;}
 /* 宽屏双栏方案已撤销：rank-row 是七段式固定结构（名次/头像/姓名/meta/进度条/分数/箭头），
    半宽下信息过密，且榜首卡整宽 + 榜单双列会形成视觉断层（2026-12-08 线上截图确认）。
    保留单栏 560px 容器；窄屏竖排与局号渲染不受影响。 */
+
+/* ==================================================================
+   左侧圆点导航（替代原底部药丸导航）
+   ================================================================== */
+.side-dots{
+  position:fixed;left:14px;top:50%;transform:translateY(-50%);
+  z-index:100;
+  display:flex;flex-direction:column;align-items:center;gap:18px;
+  padding:12px 10px;
+  border-radius:999px;
+  background:rgba(16,14,20,0.55);
+  border:1px solid var(--border);
+  backdrop-filter:blur(18px) saturate(1.4);
+  -webkit-backdrop-filter:blur(18px) saturate(1.4);
+}
+.side-dot{
+  position:relative;
+  display:flex;align-items:center;justify-content:center;
+  width:24px;height:24px;
+  cursor:pointer;
+  border-radius:999px;
+  color:var(--paper-mute);
+}
+.side-dot-mark{
+  display:block;width:8px;height:8px;border-radius:999px;
+  background:currentColor;
+  opacity:0.55;
+  transition:height .34s cubic-bezier(.22,1,.36,1),
+             width .34s cubic-bezier(.22,1,.36,1),
+             opacity .24s ease,
+             box-shadow .34s ease;
+}
+.side-dot:hover{color:var(--paper-dim);}
+.side-dot:hover .side-dot-mark{opacity:0.9;}
+.side-dot.active{color:var(--gold);}
+.side-dot.active .side-dot-mark{
+  width:8px;height:26px;
+  opacity:1;
+  background:linear-gradient(180deg,var(--gold-bright),var(--gold-deep));
+  box-shadow:0 0 10px var(--gold-glow);
+}
+.side-dot:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+.side-dot-label{
+  position:absolute;left:calc(100% + 12px);top:50%;
+  transform:translate(-6px,-50%);
+  white-space:nowrap;
+  padding:5px 10px;
+  border-radius:8px;
+  background:rgba(16,14,20,0.92);
+  border:1px solid var(--border);
+  color:var(--paper-dim);
+  font-family:var(--font-label);
+  font-size:11px;letter-spacing:0.08em;
+  opacity:0;pointer-events:none;
+  transition:opacity .2s ease,transform .2s ease;
+}
+.side-dot:hover .side-dot-label,
+.side-dot:focus-visible .side-dot-label{
+  opacity:1;transform:translate(0,-50%);
+}
+@media(prefers-reduced-motion:reduce){
+  .side-dot-mark,.side-dot-label{transition:none;}
+}
+@media(max-width:400px){
+  .side-dots{left:8px;gap:16px;padding:10px 8px;}
+}
 
 /* ==================================================================
    无障碍：尊重系统的"减少动态效果"

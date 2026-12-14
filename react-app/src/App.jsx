@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from 'react'
-import { Routes, Route, useLocation, Link } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import { Routes, Route, useLocation, useNavigate, Link } from 'react-router-dom'
 import { AuthProvider } from './lib/auth'
 import gsap from 'gsap'
 
@@ -73,10 +73,11 @@ function GooFilterDefs() {
         {/* filter 区域放大，避免 stdDeviation=6 的模糊被默认 bbox 裁掉 */}
         <filter id={GOO_FILTER_ID} x="-30%" y="-80%" width="160%" height="260%"
           colorInterpolationFilters="sRGB">
-          <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur" />
-          {/* alpha_out = 19*a - 9，阈值约 0.47。高于阈值保持不透明，低于则消失 */}
+          <feGaussianBlur in="SourceGraphic" stdDeviation="7" result="blur" />
+          {/* alpha_out = 12*a - 4，阈值约 0.33。比原来更宽、更靠外的过渡带，
+              让两个 blob 与桥的轮廓融得更圆，而不是硬边拼接 */}
           <feColorMatrix in="blur" mode="matrix"
-            values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 19 -9"
+            values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 12 -4"
             result="goo" />
           {/* 原图叠回，保证块内部（流光/文字底）不被模糊吃掉 */}
           <feComposite in="SourceGraphic" in2="goo" operator="atop" />
@@ -128,8 +129,8 @@ function BottomNav() {
     const hidden = visible === a ? b : a
     setBox(visible, boxes[index])
     setBox(hidden, boxes[index])
-    gsap.set(visible, { scaleX: 1, opacity: 1, transformOrigin: '50% 50%' })
-    gsap.set(hidden, { scaleX: 1, opacity: 0, transformOrigin: '50% 50%' })
+    gsap.set(visible, { scaleX: 1, scaleY: 1, opacity: 1, transformOrigin: '50% 50%' })
+    gsap.set(hidden, { scaleX: 1, scaleY: 1, opacity: 0, transformOrigin: '50% 50%' })
     gsap.set(bridge, { scaleX: 0, transformOrigin: '50% 50%' })
   }
 
@@ -160,11 +161,11 @@ function BottomNav() {
 
     setBox(oldEl, from)
     setBox(newEl, to)
-    gsap.set([oldEl, newEl], { scaleX: 1, opacity: 1, transformOrigin: '50% 50%' })
-    gsap.set(newEl, { scaleX: 0.55, opacity: 0 })
+    gsap.set([oldEl, newEl], { scaleX: 1, scaleY: 1, opacity: 1, transformOrigin: '50% 50%' })
+    gsap.set(newEl, { scaleX: 0.62, scaleY: 1.06, opacity: 0 })
 
-    // bridge 的几何走 left/top/width（静态），只把 scaleX 交给 GSAP，避免 transform 互相覆盖
-    const bh = Math.round(from.h * 0.6)
+    // bridge 的几何走 left/top/width（静态），只把 scaleX 与 backgroundPosition 交给 GSAP
+    const bh = Math.round(from.h * 0.58)
     bridge.style.left = `${Math.min(x1, x2)}px`
     bridge.style.top = `${cy - bh / 2}px`
     bridge.style.width = `${Math.abs(x2 - x1)}px`
@@ -173,22 +174,31 @@ function BottomNav() {
       scaleX: 0,
       opacity: 1,
       transformOrigin: dir > 0 ? '0% 50%' : '100% 50%',
+      backgroundPosition: dir > 0 ? '0% 50%' : '100% 50%',
     })
 
     const tl = gsap.timeline({
       onComplete: () => {
-        gsap.set(oldEl, { scaleX: 1, opacity: 0 })
-        gsap.set(newEl, { scaleX: 1, opacity: 1 })
+        gsap.set(oldEl, { scaleX: 1, scaleY: 1, opacity: 0 })
+        gsap.set(newEl, { scaleX: 1, scaleY: 1, opacity: 1 })
         gsap.set(bridge, { scaleX: 0 })
       },
     })
-    tl.to(oldEl, { scaleX: 0.74, duration: 0.2, ease: 'power2.in' }, 0)
-      .to(bridge, { scaleX: 1, duration: 0.32, ease: 'power1.inOut' }, 0.03)
-      .to(newEl, { scaleX: 1, opacity: 1, duration: 0.3, ease: 'power2.out' }, 0.16)
-      .to(oldEl, { scaleX: 0, opacity: 0, duration: 0.22, ease: 'power2.in' }, 0.34)
-      // scaleX=1 时 transformOrigin 切换不产生位移，此处换端让桥向新位置收回
-      .set(bridge, { transformOrigin: dir > 0 ? '100% 50%' : '0% 50%' }, 0.4)
-      .to(bridge, { scaleX: 0, duration: 0.2, ease: 'power2.in' }, 0.4)
+
+    // 两段衔接点速度连续：power2.in 末端最快 → power2.out 起点最快，
+    // 读起来是一团液体被抽过去，而不是几个零件依次动作。
+    // scaleY 与 scaleX 反向变化 = 体积守恒的 squash & stretch，无回弹、无过冲。
+    tl.to(oldEl, { scaleX: 0, scaleY: 1.06, opacity: 0, duration: 0.34, ease: 'power2.in' }, 0)
+      .to(bridge, { scaleX: 1, duration: 0.34, ease: 'power2.in' }, 0)
+      // 高光沿桥线性扫过 —— 「流动的黄金」的来源
+      .to(bridge, {
+        backgroundPosition: dir > 0 ? '100% 50%' : '0% 50%',
+        duration: 0.56, ease: 'none',
+      }, 0)
+      // scaleX=1 时换锚点不产生位移，桥随即向新端减速收回
+      .set(bridge, { transformOrigin: dir > 0 ? '100% 50%' : '0% 50%' }, 0.34)
+      .to(bridge, { scaleX: 0, duration: 0.22, ease: 'power2.out' }, 0.34)
+      .to(newEl, { scaleX: 1, scaleY: 1, opacity: 1, duration: 0.22, ease: 'power2.out' }, 0.34)
 
     tlRef.current = tl
     visibleRef.current = newEl === a ? 0 : 1
@@ -233,6 +243,52 @@ function BottomNav() {
   )
 }
 
+// ============ Side Dots Navigation ============
+// 底部药丸导航改为左侧竖排五个点：未选中为小圆点，选中拉伸为金色竖条。
+// 旧的 BottomNav（含 goo 粘连动效）保留定义但不再渲染。
+function SideDots() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const activeIndex = Math.max(0, NAV_ITEMS.findIndex((it) => it.path === location.pathname))
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+      const el = document.activeElement
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
+      let step = 0
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') step = 1
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') step = -1
+      if (!step) return
+      e.preventDefault()
+      const next = (activeIndex + step + NAV_ITEMS.length) % NAV_ITEMS.length
+      navigate(NAV_ITEMS[next].path)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeIndex, navigate])
+
+  return (
+    <nav className="side-dots" aria-label="页面切换">
+      {NAV_ITEMS.map((item, i) => {
+        const isActive = i === activeIndex
+        return (
+          <Link
+            key={item.path}
+            to={item.path}
+            className={`side-dot ${isActive ? 'active' : ''}`}
+            aria-label={item.label}
+            aria-current={isActive ? 'page' : undefined}
+          >
+            <span className="side-dot-mark" />
+            <span className="side-dot-label">{item.label}</span>
+          </Link>
+        )
+      })}
+    </nav>
+  )
+}
+
 // ============ App Layout ============
 function AppLayout() {
   return (
@@ -264,8 +320,8 @@ function AppLayout() {
         </div>
       </ClickSpark>
 
-      {/* 底部导航栏 */}
-      <BottomNav />
+      {/* 左侧圆点导航（原底部药丸导航已停用） */}
+      <SideDots />
     </>
   )
 }
