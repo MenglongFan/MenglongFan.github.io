@@ -106,3 +106,10 @@
 - 首次运行（无 manifest）不删除任何文件——存量旧产物需人工核对，刻意选择「宁可留死文件，不误删手放内容」。
 
 **验证**：首轮生成 174 条 manifest 并识别 3 个手放文件；第二轮向 manifest 注入 2 个伪造陈旧条目，确认仅这 2 个被删除、未登记的陈旧 hash 文件被当作手放内容保留；全部测试文件已清理，最终 `scoring/assets/` 与 `dist/assets/` 173 文件一致。
+
+---
+
+## 现状收尾（2026-12-14）
+
+- 用户确认删除 `.scratch/bottom-nav-prototype/index.html`（唯一文件，未纳入 git 跟踪），已移入系统回收站，可恢复。`.scratch/charity-donation/` 的 8 个 issue 文档未动。
+- 本 ADR 前面各节描述的是历史决策过程，予以保留；当前生效的最终实现是第八至第十版：生产源码 `react-app/src/` 的 `SideDots` 导航 + `postbuild` 自动同步 + manifest 清理策略。scratch 单文件原型已不复存在，线上与原型不再有双实现分叉。
