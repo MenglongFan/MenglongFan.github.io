@@ -1,15 +1,256 @@
 <!DOCTYPE html>
 <html lang="zh-Hans">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>国战积分 · 三国杀国战积分系统</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%230d0d12'/><text x='16' y='23' font-size='16' text-anchor='middle' fill='%238B1A1A' font-family='serif' font-weight='bold'>战</text></svg>">
-  <!-- 字体自托管，见 src/main.jsx 的 @fontsource / cn-fontsource 导入 -->
-  <script type="module" crossorigin src="./assets/index-DyyBizzu.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-B5SedrJ3.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>国战积分 · 左侧点导航原型</title>
+<style>
+:root{
+  --bg:#08070a;
+  --card:rgba(255,255,255,.03);
+  --line:rgba(255,255,255,.08);
+  --gold:#d4a359; --gold-hi:#f3c677; --gold-glow:rgba(212,163,89,.3);
+  --ink:#f0eadc; --ink2:rgba(240,234,220,.62); --ink3:rgba(240,234,220,.36);
+  --serif:"Songti SC","STSong","Noto Serif CJK SC",serif;
+  --num:"Iowan Old Style","Palatino Linotype",Georgia,serif;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  --ease:cubic-bezier(.22,1,.36,1);
+  --wrap:1040px;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{
+  min-height:100vh;background:var(--bg);color:var(--ink);font-family:var(--serif);
+  -webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;overflow-x:hidden;
+}
+.bg{position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(72% 42% at 50% 0%,rgba(212,163,89,.08),transparent 70%),var(--bg);}
+
+/* 顶栏 */
+.topbar{position:sticky;top:0;z-index:50;height:58px;padding:0 32px;
+  display:flex;align-items:center;justify-content:space-between;
+  background:rgba(8,7,10,.82);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  border-bottom:1px solid var(--line);}
+.brand{display:flex;align-items:center;gap:11px;font-size:15px;font-weight:700;letter-spacing:.14em;}
+.brand-mark{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;
+  border:1px solid rgba(212,163,89,.4);color:var(--gold-hi);font-size:14px;
+  background:linear-gradient(135deg,rgba(212,163,89,.18),transparent);}
+.brand small{display:block;font-family:var(--sans);font-size:8px;font-weight:400;
+  letter-spacing:.3em;color:var(--ink3);margin-top:2px;}
+.season{font-family:var(--sans);font-size:10px;letter-spacing:.16em;color:var(--gold);
+  border:1px solid rgba(212,163,89,.24);border-radius:999px;padding:6px 12px;background:rgba(212,163,89,.05);}
+
+/* 主体 */
+.wrap{max-width:var(--wrap);margin:0 auto;padding:0 32px 120px;}
+.hero{padding:58px 0 30px;}
+h1{font-size:clamp(38px,5vw,58px);font-weight:700;letter-spacing:.06em;
+  background:linear-gradient(115deg,var(--gold-hi),var(--gold) 48%,#a37e3c);
+  -webkit-background-clip:text;background-clip:text;color:transparent;}
+.sub{margin-top:12px;font-size:12px;color:var(--ink2);letter-spacing:.16em;}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:30px;max-width:700px;}
+.stat{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:18px 22px;}
+.stat b{display:block;font-family:var(--num);font-size:30px;color:var(--gold-hi);line-height:1;}
+.stat span{display:block;margin-top:8px;font-family:var(--sans);font-size:10px;letter-spacing:.16em;color:var(--ink3);}
+
+.sec-head{display:flex;align-items:baseline;justify-content:space-between;margin:40px 0 14px;}
+.sec-head h2{font-size:14px;font-weight:600;letter-spacing:.2em;color:var(--ink);}
+.sec-head span{font-family:var(--sans);font-size:10px;letter-spacing:.12em;color:var(--ink3);}
+
+/* 榜单 */
+.board{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--card);}
+.bhead,.row{display:grid;grid-template-columns:52px 1fr 160px 90px;align-items:center;gap:14px;padding:13px 22px;}
+.bhead{font-family:var(--sans);font-size:9px;letter-spacing:.2em;color:var(--ink3);
+  border-bottom:1px solid var(--line);background:rgba(255,255,255,.02);}
+.bhead span:last-child{text-align:right;}
+.row{border-bottom:1px solid rgba(255,255,255,.045);}
+.row:last-child{border-bottom:none;}
+.row.top{background:linear-gradient(90deg,rgba(212,163,89,.08),transparent 60%);}
+.rk{font-family:var(--num);font-size:17px;color:var(--ink3);}
+.top .rk{color:var(--gold-hi);}
+.player{display:flex;align-items:center;gap:12px;min-width:0;}
+.av{width:38px;height:38px;border-radius:50%;flex:none;display:grid;place-items:center;
+  font-size:15px;color:#241a0e;font-weight:700;border:1px solid rgba(255,255,255,.2);}
+.player b{display:block;font-size:14px;font-weight:600;}
+.player small{display:block;font-family:var(--sans);font-size:10px;color:var(--ink3);margin-top:2px;}
+.marks{display:flex;gap:12px;font-family:var(--num);font-size:12px;color:var(--ink2);}
+.marks i{font-style:normal;color:var(--gold);font-size:11px;}
+.score{font-family:var(--num);font-size:25px;color:var(--gold-hi);text-align:right;}
+.top .score{text-shadow:0 0 12px var(--gold-glow);}
+
+.logs{display:grid;grid-template-columns:repeat(2,1fr);gap:8px 16px;}
+.log{display:flex;justify-content:space-between;padding:13px 18px;border:1px solid var(--line);
+  border-radius:12px;background:var(--card);font-size:12px;color:var(--ink2);}
+.log em{font-style:normal;color:var(--gold);}
+
+.panel{border:1px solid var(--line);border-radius:14px;padding:22px;background:var(--card);margin-bottom:10px;}
+.panel h3{font-size:13px;color:var(--gold);letter-spacing:.12em;margin-bottom:10px;}
+.panel p{font-size:12px;line-height:2;color:var(--ink2);}
+.empty{border:1px dashed rgba(212,163,89,.22);border-radius:14px;padding:48px 20px;
+  text-align:center;background:rgba(212,163,89,.02);}
+.empty b{display:block;font-size:13px;color:var(--gold);letter-spacing:.16em;margin-bottom:10px;}
+.empty span{font-size:12px;color:var(--ink3);line-height:2;}
+
+.view{display:none;}
+.view.active{display:block;animation:fade .3s var(--ease) both;}
+@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+
+/* ========== 左侧五个点 ========== */
+.dots{position:fixed;left:30px;top:50%;transform:translateY(-50%);z-index:100;
+  display:flex;flex-direction:column;align-items:center;gap:18px;}
+.dot{position:relative;width:8px;height:8px;border-radius:6px;
+  background:rgba(255,255,255,.24);border:none;padding:0;cursor:pointer;
+  transition:height .38s var(--ease),background .3s ease,box-shadow .3s ease;}
+.dot:hover{background:rgba(243,198,119,.6);}
+.dot.active{height:24px;background:var(--gold-hi);box-shadow:0 0 14px var(--gold-glow);}
+.dot::after{content:attr(data-label);position:absolute;left:22px;top:50%;
+  transform:translateY(-50%) translateX(-5px);white-space:nowrap;
+  font-family:var(--serif);font-size:11px;color:var(--gold-hi);letter-spacing:.1em;
+  background:rgba(12,10,15,.94);border:1px solid rgba(212,163,89,.24);border-radius:7px;
+  padding:5px 10px;opacity:0;pointer-events:none;transition:opacity .22s ease,transform .22s var(--ease);}
+.dot:hover::after,.dot:focus-visible::after{opacity:1;transform:translateY(-50%) translateX(0);}
+.dot:focus-visible{outline:1px solid var(--gold);outline-offset:4px;}
+
+@media (max-width:760px){
+  .wrap{padding:0 20px 100px;}
+  .topbar{padding:0 20px;}
+  .stats{gap:8px;}
+  .stat{padding:14px 12px;}
+  .stat b{font-size:24px;}
+  .bhead,.row{grid-template-columns:38px 1fr 66px;gap:8px;padding:12px 14px;}
+  .bhead span:nth-child(3),.marks{display:none;}
+  .score{font-size:21px;}
+  .logs{grid-template-columns:1fr;}
+  .dots{left:12px;gap:14px;}
+  .dot{width:7px;height:7px;}
+  .dot.active{height:20px;}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:.01ms !important;transition-duration:.01ms !important;}
+}
+</style>
 </head>
 <body>
-  <div id="root"></div>
+<div class="bg"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">国</span>
+    <span>国战积分<small>GUOZHAN SCORING</small></span>
+  </div>
+  <span class="season">冬季赛 · 第 3 赛季</span>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>国战积分</h1>
+    <div class="sub">七人局 · 排名积分制 · 首亮 +1 · 击杀 +1</div>
+    <div class="stats">
+      <div class="stat"><b>28</b><span>已录对局</span></div>
+      <div class="stat"><b>¥ 62.5</b><span>奖池余额</span></div>
+      <div class="stat"><b>7</b><span>在册玩家</span></div>
+    </div>
+  </section>
+
+  <section class="view active" data-view="standings">
+    <div class="sec-head"><h2>赛季总榜</h2><span>积分 · 战绩</span></div>
+    <div class="board">
+      <div class="bhead"><span>名次</span><span>玩家</span><span>战绩</span><span>积分</span></div>
+      <div id="rankList"></div>
+    </div>
+    <div class="sec-head"><h2>最近对局</h2><span>逐局明细</span></div>
+    <div class="logs" id="logList"></div>
+  </section>
+
+  <section class="view" data-view="match">
+    <div class="sec-head"><h2>录入成绩</h2><span>需房主密码</span></div>
+    <div class="empty"><b>录入视图</b><span>淘汰顺序拖拽、首亮与击杀申报<br>原型只演示左侧点切换</span></div>
+  </section>
+
+  <section class="view" data-view="season">
+    <div class="sec-head"><h2>赛季管理</h2><span>进行中 1</span></div>
+    <div class="panel"><h3>冬季赛 · 第 3 赛季</h3><p>状态：进行中 · 已录 28 局<br>暂存保留积分与罚金；结束将结算末尾三名罚金，不可撤销。</p></div>
+  </section>
+
+  <section class="view" data-view="prize">
+    <div class="sec-head"><h2>奖池</h2><span>跨赛季累积</span></div>
+    <div class="panel"><h3>余额 ¥ 62.5</h3><p>来源：赛季罚金 + 慈善捐赠<br>支取需房主密码，并记入奖池流水。</p></div>
+  </section>
+
+  <section class="view" data-view="roster">
+    <div class="sec-head"><h2>花名册</h2><span>在册 7 人</span></div>
+    <div class="board"><div id="rosterList"></div></div>
+  </section>
+</main>
+
+<nav class="dots" id="dots" aria-label="视图切换"></nav>
+
+<script>
+(() => {
+  'use strict';
+  const ITEMS = [
+    { key:'standings', label:'积分榜' },{ key:'match', label:'录入' },
+    { key:'season', label:'赛季' },{ key:'prize', label:'奖池' },{ key:'roster', label:'花名册' },
+  ];
+  const PLAYERS = [
+    { name:'祝振军', score:98, games:22, hue:38, s:3, k:2, w:6 },
+    { name:'肇淘胜', score:84, games:20, hue:30, s:2, k:3, w:5 },
+    { name:'范昊宇', score:76, games:19, hue:44, s:1, k:2, w:5 },
+    { name:'樊梦龙', score:65, games:18, hue:24, s:2, k:1, w:4 },
+    { name:'齐济',   score:52, games:17, hue:34, s:1, k:1, w:4 },
+    { name:'赵振东', score:41, games:15, hue:20, s:1, k:1, w:3 },
+    { name:'李晓阳', score:33, games:14, hue:42, s:0, k:1, w:2 },
+  ];
+  const av = p => `<div class="av" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 74%),hsl(${p.hue+10} 50% 52%))">${p.name[0]}</div>`;
+  const marks = p => `<div class="marks"><span><i>✦</i>${p.s}</span><span><i>⚔</i>${p.k}</span><span><i>★</i>${p.w}</span></div>`;
+
+  document.getElementById('rankList').innerHTML = PLAYERS.map((p,i) => `
+    <div class="row ${i<3?'top':''}">
+      <div class="rk">${i+1}</div>
+      <div class="player">${av(p)}<div><b>${p.name}</b><small>${p.games} 局参赛</small></div></div>
+      ${marks(p)}
+      <div class="score">${p.score}</div>
+    </div>`).join('');
+
+  document.getElementById('logList').innerHTML = Array.from({length:10},(_,i) =>
+    `<div class="log"><span>第 ${28-i} 局 · 8 人</span><span>冠军 <em>${PLAYERS[i%PLAYERS.length].name}</em></span></div>`).join('');
+
+  document.getElementById('rosterList').innerHTML = PLAYERS.map((p,i) => `
+    <div class="row">
+      <div class="rk">${i+1}</div>
+      <div class="player">${av(p)}<div><b>${p.name}</b><small>在册 · ${p.games} 局</small></div></div>
+      <div></div><div class="score" style="font-size:18px">${p.score}</div>
+    </div>`).join('');
+
+  const dots = document.getElementById('dots');
+  dots.innerHTML = ITEMS.map((it,i) =>
+    `<button class="dot ${i===0?'active':''}" data-key="${it.key}" data-label="${it.label}" aria-label="${it.label}" title="${it.label}"></button>`).join('');
+  const dotEls = [...dots.querySelectorAll('.dot')];
+  const views = [...document.querySelectorAll('.view')];
+
+  const order = ITEMS.map(it => it.key);
+  let current = 0;
+
+  function switchView(key){
+    const idx = order.indexOf(key);
+    if (idx < 0) return;
+    current = idx;
+    views.forEach(v => v.classList.toggle('active',v.dataset.view===key));
+    dotEls.forEach(d => d.classList.toggle('active',d.dataset.key===key));
+    window.scrollTo({top:0,behavior:'instant'});
+  }
+  dotEls.forEach(d => d.addEventListener('click',() => switchView(d.dataset.key)));
+
+  /* 方向键切换视图：↑/← 上一个，↓/→ 下一个，首尾循环；带修饰键时不劫持 */
+  const typing = el => el && (el.tagName==='INPUT' || el.tagName==='TEXTAREA' || el.isContentEditable);
+  window.addEventListener('keydown', e => {
+    if (typing(e.target) || e.altKey || e.ctrlKey || e.metaKey) return;
+    let next;
+    if (e.key==='ArrowDown' || e.key==='ArrowRight') next = (current + 1) % order.length;
+    else if (e.key==='ArrowUp' || e.key==='ArrowLeft') next = (current - 1 + order.length) % order.length;
+    else return;
+    e.preventDefault();
+    switchView(order[next]);
+  });
+})();
+</script>
 </body>
 </html>
