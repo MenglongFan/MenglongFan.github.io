@@ -158,6 +158,9 @@ input{font-family:inherit;}
   max-width:560px;margin:0 auto;padding:0 20px;
   min-height:100vh;
   min-height:100dvh;   /* 同上：iOS 地址栏收放时不跳 */
+  /* 让页脚贴底：内容不足一屏时把空余空间推到页脚上方，
+     内容超过一屏时正常撑高滚动。footer 用 margin-top:auto 吸收剩余空间。 */
+  display:flex;flex-direction:column;
 }
 .page-content{padding-bottom:8px;}
 
@@ -1907,6 +1910,9 @@ input{font-family:inherit;}
   font-family:var(--font-label);
   font-size:11px;color:var(--paper-mute);letter-spacing:0.3em;
   position:relative;
+  /* 配合 .app 的 flex column：空余空间全部落在页脚上方，页脚贴视口底部。
+     不影响超长内容——那时 .app 被内容撑高，margin-top:auto 归零。 */
+  margin-top:auto;
 }
 
 /* ============ 底部导航：浮动药丸 ============ */
@@ -2042,17 +2048,10 @@ input{font-family:inherit;}
   100%{box-shadow:0 0 0 0 rgba(233,200,124,0);}
 }
 
-/* 入场：页面分块依次上浮 */
-.page-head,.hero,.list-hd,.standings,.cta,.foot{animation:rise .72s cubic-bezier(.22,1,.36,1) both;}
-.page-head{animation-delay:.04s;}
-.hero{animation-delay:.13s;}
-.list-hd{animation-delay:.20s;}
-.standings{animation-delay:.24s;}
-.cta{animation-delay:.29s;}
-@keyframes rise{
-  from{opacity:0;transform:translateY(15px);}
-  to  {opacity:1;transform:none;}
-}
+/* 入场动画统一由 PageTransition 的 GSAP 时间线负责（.page-head 子项 +
+   .page-content 直系子块）。此处原有的 CSS `rise` 动画与 GSAP 的 fromTo
+   作用在同一批 .page-head/.hero/.standings/.cta 上，两套 opacity/transform
+   叠加会互相覆盖——已移除 CSS 层，避免终态与时序打架。 */
 
 /* ==================================================================
    响应式
