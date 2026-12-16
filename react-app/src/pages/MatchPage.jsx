@@ -16,10 +16,16 @@ function KillStepper({ value, remain, name, onAdd, onRemove }) {
   const stepRef = useRef(null)
   const wheelAt = useRef(0)
   const gesture = useRef(null)
+  // 改数时同步记下「从哪个数、到哪个数、什么方向」。父组件 state 更新后 value 变新值，
+  // anim.to === value 时渲染新旧两枚数字做滚动过渡；不依赖 useEffect，避免首帧闪一下。
+  const animRef = useRef(null)
 
   const step = (dir) => {
-    if (dir > 0) { if (remain > 0) onAdd() }
-    else if (value > 0) onRemove()
+    if (dir > 0) {
+      if (remain > 0) { animRef.current = { from: value, to: value + 1, dir: 'up' }; onAdd() }
+    } else if (value > 0) {
+      animRef.current = { from: value, to: value - 1, dir: 'down' }; onRemove()
+    }
   }
   stepRef.current = step
 
@@ -48,6 +54,8 @@ function KillStepper({ value, remain, name, onAdd, onRemove }) {
       upper: e.clientY < rect.top + rect.height / 2,
     }
     if (e.currentTarget.setPointerCapture) e.currentTarget.setPointerCapture(e.pointerId)
+    // 点一下就让控件拿到键盘焦点，之后上下键直接可滚，无需先 Tab 过来。
+    e.currentTarget.focus()
   }
   const onMove = (e) => {
     const g = gesture.current
@@ -79,6 +87,8 @@ function KillStepper({ value, remain, name, onAdd, onRemove }) {
   }
 
   const locked = remain === 0 && value === 0
+  const anim = animRef.current
+  const rolling = anim && anim.to === value && anim.from !== value
   return (
     <div
       ref={rootRef}
@@ -89,7 +99,7 @@ function KillStepper({ value, remain, name, onAdd, onRemove }) {
       aria-valuenow={value}
       aria-valuemin={0}
       aria-valuemax={value + remain}
-      title={`${name} 本局击杀 ${value} 次；上下滚轮 / 滑动改数，全场剩余 ${remain} 次`}
+      title={`${name} 本局击杀 ${value} 次；滚轮 / 上下滑 / 上下键改数，全场剩余 ${remain} 次`}
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
@@ -97,7 +107,14 @@ function KillStepper({ value, remain, name, onAdd, onRemove }) {
       onKeyDown={onKey}
     >
       <span className="kill-stepper-arrow up" aria-hidden="true" />
-      <span className="kill-stepper-val" key={value}>{value}</span>
+      <span className="kill-stepper-window">
+        <span className="kill-stepper-val" key={value}>
+          {rolling && (
+            <span className={`roll-out ${anim.dir}`} aria-hidden="true">{anim.from}</span>
+          )}
+          <span className={`roll-in ${rolling ? anim.dir : 'idle'}`}>{value}</span>
+        </span>
+      </span>
       <span className="kill-stepper-arrow down" aria-hidden="true" />
     </div>
   )

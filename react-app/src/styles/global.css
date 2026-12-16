@@ -1153,15 +1153,35 @@ input{font-family:inherit;}
 .kill-stepper-arrow.up{border-bottom:5px solid currentColor;}
 .kill-stepper-arrow.down{border-top:5px solid currentColor;}
 .kill-stepper:hover:not(.locked) .kill-stepper-arrow,.kill-stepper:focus-visible .kill-stepper-arrow{opacity:1;}
+/* 数字滚动：窗口裁掉溢出，旧数出、新数入，方向由 anim.dir 决定。
+   up（+1）= 新数从下方滚入、旧数向上滚出；down（-1）反向。
+   key={value} 保证每次变数都重挂载、动画重放，不依赖 useEffect 的延迟帧。 */
+.kill-stepper-window{
+  position:relative;display:block;
+  height:17px;line-height:17px;overflow:hidden;
+  width:100%;pointer-events:none;
+}
 .kill-stepper-val{
-  font-family:var(--font-display);font-size:15px;line-height:1.05;
-  color:inherit;text-align:center;pointer-events:none;
-  animation:killFlip .18s ease-out;
+  position:relative;display:block;
+  font-family:var(--font-display);font-size:15px;line-height:17px;
+  color:inherit;text-align:center;
 }
-@keyframes killFlip{
-  from{transform:translateY(-3px);opacity:0.35;}
-  to{transform:translateY(0);opacity:1;}
+.kill-stepper-val .roll-out,.kill-stepper-val .roll-in{
+  position:absolute;left:0;right:0;top:0;
+  display:block;text-align:center;
 }
+.kill-stepper-val .roll-in{position:relative;}
+.kill-stepper-val .roll-in.idle{animation:none;}
+/* +1：旧数上移淡出，新数从下方进入 */
+.kill-stepper-val .roll-out.up{animation:killRollOutUp .24s cubic-bezier(.4,0,.2,1) forwards;}
+.kill-stepper-val .roll-in.up{animation:killRollInUp .24s cubic-bezier(.4,0,.2,1) both;}
+/* -1：旧数下移淡出，新数从上方进入 */
+.kill-stepper-val .roll-out.down{animation:killRollOutDown .24s cubic-bezier(.4,0,.2,1) forwards;}
+.kill-stepper-val .roll-in.down{animation:killRollInDown .24s cubic-bezier(.4,0,.2,1) both;}
+@keyframes killRollOutUp{from{transform:translateY(0);opacity:1;}to{transform:translateY(-100%);opacity:0;}}
+@keyframes killRollInUp{from{transform:translateY(100%);opacity:0;}to{transform:translateY(0);opacity:1;}}
+@keyframes killRollOutDown{from{transform:translateY(0);opacity:1;}to{transform:translateY(100%);opacity:0;}}
+@keyframes killRollInDown{from{transform:translateY(-100%);opacity:0;}to{transform:translateY(0);opacity:1;}}
 
 /* ============ 花名册 ============ */
 .roster-item{
