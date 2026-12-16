@@ -1119,66 +1119,49 @@ input{font-family:inherit;}
 /* inset 而不是 border-left：不改边框宽度，行高与拖拽落点测量保持原样。 */
 .sort-item.first-reveal{box-shadow:inset 2px 0 0 var(--gold);}
 
-.score-preview{
-  margin-top:18px;padding:16px;
-  background:rgba(var(--shade),0.28);border-radius:var(--radius);
-  border:1px solid var(--border);
-}
-.score-preview-title{
-  font-family:var(--font-label);
-  font-size:12px;color:var(--paper-mute);
-  margin-bottom:12px;letter-spacing:0.1em;
-  display:flex;justify-content:space-between;align-items:center;gap:10px;
-}
-.score-preview-title .top-score{color:var(--gold);font-weight:700;font-family:var(--font-serif);font-size:14px;flex-shrink:0;}
-.score-preview-grid{display:flex;flex-wrap:wrap;gap:6px;}
-.score-chip{
-  display:inline-flex;align-items:center;gap:5px;
-  padding:6px 8px 6px 13px;border-radius:999px;
-  font-size:13px;font-weight:600;
-  background:var(--paper-faint);
-  color:var(--paper-dim);
-  transition:all .2s;
-}
-.score-chip.survivor{
-  background:rgba(233,200,124,0.14);color:var(--gold-bright);
-  border:1px solid rgba(233,200,124,0.30);
-}
-/* 首亮者的预览 chip 用内描边，不改盒尺寸（基础 chip 本来没有 border）。 */
-.score-chip.first-reveal{
-  background:rgba(233,200,124,0.24);color:var(--gold-bright);
-  box-shadow:inset 0 0 0 1px rgba(233,200,124,0.55);
-}
-.score-chip .val{color:var(--gold);margin-left:1px;font-family:var(--font-display);font-size:15px;}
-
-/* 全局击杀额度（ADR 0013 修订）：单独一行，不塞进 .score-preview-title ——
-   那行右侧已有「存活/淘汰/最高分」，320px 下再追加文字会溢出。 */
-.kill-budget{
-  font-family:var(--font-label);font-size:11px;color:var(--paper-mute);
-  letter-spacing:0.05em;margin:-6px 0 10px;
-}
-.kill-budget b{color:var(--gold);font-family:var(--font-display);font-size:13px;}
-.kill-budget .kill-budget-full{color:var(--gold-bright);}
-
-/* 击杀分小控件（ADR 0013）：挂在分数预览 chip 里，紧挨分数显示 +N。
-   不进 .sort-item 拖拽行 —— 320px 下那行已有「亮」「存/亡」两枚按钮，
-   再加第三枚会把 .sort-name 压没（ADR 0008 的「盲拖」失效模式）。
-   这里是 flex-wrap，宽度不紧张，也不在 startDrag 的 onPointerDown 区域内。 */
-.kill-ctrl{display:inline-flex;align-items:center;gap:3px;flex-shrink:0;}
-.kill-ctrl button{
-  height:22px;display:inline-flex;align-items:center;justify-content:center;
-  padding:0 7px;border-radius:999px;
-  border:1px solid rgba(233,200,124,0.35);
-  background:rgba(233,200,124,0.08);color:var(--gold);
-  font-family:var(--font-serif);font-size:11px;font-weight:700;line-height:1;
-  cursor:pointer;transition:all .2s;
+/* 行内击杀滚动控件（2026-12-16）：替代原分数预览区的「杀/−」按键。
+   一枚窄筹码：上半区 +1、下半区 −1，滚轮 / 上下滑 / 方向键同样生效。
+   数值仍受全场合计 <= D 约束（ADR 0013），这里只换录入形态。 */
+.kill-stepper{
+  position:relative;flex-shrink:0;
+  width:26px;height:34px;border-radius:10px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  border:1px solid rgba(233,200,124,0.32);
+  background:rgba(233,200,124,0.05);
+  color:var(--paper-mute);
+  cursor:ns-resize;touch-action:none;
+  user-select:none;-webkit-user-select:none;
   -webkit-tap-highlight-color:transparent;
+  outline:none;
+  transition:border-color .2s,background .2s,box-shadow .2s,opacity .2s;
 }
-.kill-ctrl button:hover:not(:disabled){background:rgba(233,200,124,0.24);color:var(--gold-bright);}
-.kill-ctrl .kill-add.has-kills{background:rgba(233,200,124,0.28);color:var(--gold-bright);}
-.kill-ctrl .kill-add:disabled{opacity:0.38;cursor:not-allowed;}
-.kill-ctrl .kill-count{margin-left:3px;font-family:var(--font-display);font-size:11px;}
-.kill-ctrl .kill-minus{width:20px;padding:0;border-style:dashed;}
+.kill-stepper:hover:not(.locked),.kill-stepper:focus-visible{
+  border-color:var(--gold);background:rgba(233,200,124,0.12);
+}
+.kill-stepper.has-value{
+  background:rgba(233,200,124,0.20);
+  border-color:rgba(233,200,124,0.62);
+  color:var(--gold-bright);
+  box-shadow:inset 0 0 9px rgba(233,200,124,0.14);
+}
+.kill-stepper.locked{opacity:0.34;cursor:default;}
+.kill-stepper-arrow{
+  width:0;height:0;
+  border-left:4px solid transparent;border-right:4px solid transparent;
+  opacity:0.45;pointer-events:none;transition:opacity .2s;
+}
+.kill-stepper-arrow.up{border-bottom:5px solid currentColor;}
+.kill-stepper-arrow.down{border-top:5px solid currentColor;}
+.kill-stepper:hover:not(.locked) .kill-stepper-arrow,.kill-stepper:focus-visible .kill-stepper-arrow{opacity:1;}
+.kill-stepper-val{
+  font-family:var(--font-display);font-size:15px;line-height:1.05;
+  color:inherit;text-align:center;pointer-events:none;
+  animation:killFlip .18s ease-out;
+}
+@keyframes killFlip{
+  from{transform:translateY(-3px);opacity:0.35;}
+  to{transform:translateY(0);opacity:1;}
+}
 
 /* ============ 花名册 ============ */
 .roster-item{
@@ -2080,8 +2063,14 @@ input{font-family:inherit;}
   .sort-rank{width:22px;font-size:17px;}
   .sort-avatar{width:26px;height:26px;}
   .sort-score{width:32px;font-size:19px;}
-  .sort-actions{gap:5px;}
-  .sort-reveal,.sort-toggle{width:30px;height:30px;font-size:13px;}
+  .sort-actions{gap:4px;}
+  .sort-reveal,.sort-toggle{width:28px;height:30px;font-size:13px;}
+  /* 行尾第三枚控件同样收紧，别把 .sort-name 再压窄。 */
+  .kill-stepper{width:22px;height:30px;border-radius:8px;}
+  .kill-stepper-arrow{border-left-width:3px;border-right-width:3px;}
+  .kill-stepper-arrow.up{border-bottom-width:4px;}
+  .kill-stepper-arrow.down{border-top-width:4px;}
+  .kill-stepper-val{font-size:13px;}
 }
 
 @media(max-width:360px){
@@ -2116,15 +2105,9 @@ input{font-family:inherit;}
   .prize-total .amount .yuan{font-size:18px;}
   .season-item{flex-wrap:wrap;}
   .season-item .s-actions{width:100%;justify-content:flex-end;}
-  /* 320px 下上面那档收紧仍只能给 .sort-name 留出十几 px。隐藏行内分数：
-     下方「分数预览」区本来就有每人的最终分（含首亮 +1），信息没丢，只是不重复显示。
-     这样 .sort-name 回到约 57px，比新增按钮之前的版本还宽。 */
+  /* 320px 下三枚行尾控件 + 头像/名次/把手，留给 .sort-name 的只有十几 px。
+     隐藏行内分数把宽度还给名字；最终分在提交后的榜单可见，录入中以击杀数为准。 */
   .sort-score{display:none;}
-  /* chip 里多了击杀控件，窄屏再收紧一点，避免一行只放得下两枚 chip、把预览区撑高。 */
-  .score-chip{padding:5px 6px 5px 10px;font-size:12px;gap:3px;}
-  .score-chip .val{font-size:14px;}
-  .kill-ctrl button{height:20px;padding:0 5px;font-size:10px;}
-  .kill-ctrl .kill-minus{width:18px;}
 }
 
 @media(min-width:640px){

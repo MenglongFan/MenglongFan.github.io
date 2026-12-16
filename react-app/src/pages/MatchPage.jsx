@@ -7,7 +7,103 @@ import Avatar from '../components/Avatar'
 import PageHead from '../components/PageHead'
 import GoldButton from '../components/GoldButton'
 
-// 录入成绩弹窗：拖拽排序淘汰顺序 + 存活切换 + 首亮/击杀加分 + 分数预览
+// 行内击杀数滚动控件（2026-12-16 录入 UI 改造）。
+// 只换录入形态：数值仍写回 order[].kill_count，仍由 addKill/removeKill 收口，
+// 全场合计 <= D 的额度与提交体都不变（ADR 0013）。滚轮 / 上下滑 / 方向键均可改数，
+// 轻点上半区 +1、下半区 -1。
+function KillStepper({ value, remain, name, onAdd, onRemove }) {
+  const rootRef = useRef(null)
+  const stepRef = useRef(null)
+  const wheelAt = useRef(0)
+  const gesture = useRef(null)
+
+  const step = (dir) => {
+    if (dir > 0) { if (remain > 0) onAdd() }
+    else if (value > 0) onRemove()
+  }
+  stepRef.current = step
+
+  // React 的 onWheel 走 passive 监听，preventDefault 拦不住页面滚动；
+  // 挂原生非 passive 监听，把滚轮手势吃在控件里。
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const onWheel = (e) => {
+      e.preventDefault()
+      const now = performance.now()
+      if (now - wheelAt.current < 90) return   // 一次滚动手势不要连跳数格
+      wheelAt.current = now
+      stepRef.current(e.deltaY < 0 ? 1 : -1)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  const onDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    e.stopPropagation()   // 不让父行的 startDrag 把这一下当整行拖拽
+    const rect = e.currentTarget.getBoundingClientRect()
+    gesture.current = {
+      y: e.clientY, acc: 0, moved: false,
+      upper: e.clientY < rect.top + rect.height / 2,
+    }
+    if (e.currentTarget.setPointerCapture) e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const onMove = (e) => {
+    const g = gesture.current
+    if (!g) return
+    e.stopPropagation()
+    const dy = g.y - e.clientY        // 上滑 = +，下滑 = -
+    if (Math.abs(dy) > 6) g.moved = true   // 容忍鼠标点击时的轻微抖动
+    g.acc += dy
+    g.y = e.clientY
+    const UNIT = 18
+    while (Math.abs(g.acc) >= UNIT) {
+      const dir = g.acc > 0 ? 1 : -1
+      stepRef.current(dir)
+      g.acc -= dir * UNIT
+    }
+  }
+  const onUp = (e) => {
+    const g = gesture.current
+    if (!g) return
+    e.stopPropagation()
+    if (!g.moved) stepRef.current(g.upper ? 1 : -1)   // 轻点 = 单次 ±1
+    gesture.current = null
+  }
+  const onKey = (e) => {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault()
+      step(e.key === 'ArrowUp' ? 1 : -1)
+    }
+  }
+
+  const locked = remain === 0 && value === 0
+  return (
+    <div
+      ref={rootRef}
+      className={`kill-stepper ${value > 0 ? 'has-value' : ''} ${locked ? 'locked' : ''}`}
+      role="spinbutton"
+      tabIndex={0}
+      aria-label={`${name} 击杀数`}
+      aria-valuenow={value}
+      aria-valuemin={0}
+      aria-valuemax={value + remain}
+      title={`${name} 本局击杀 ${value} 次；上下滚轮 / 滑动改数，全场剩余 ${remain} 次`}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={() => { gesture.current = null }}
+      onKeyDown={onKey}
+    >
+      <span className="kill-stepper-arrow up" aria-hidden="true" />
+      <span className="kill-stepper-val" key={value}>{value}</span>
+      <span className="kill-stepper-arrow down" aria-hidden="true" />
+    </div>
+  )
+}
+
+// 录入成绩弹窗：拖拽排序淘汰顺序 + 存活切换 + 首亮/击杀加分
 function MatchEntry({ season, players, submitRef, onSubmitted }) {
   const { showToast } = useAuth()
   const [order, setOrder] = useState(
@@ -34,21 +130,19 @@ function MatchEntry({ season, players, submitRef, onSubmitted }) {
   useEffect(() => () => { if (detachRef.current) detachRef.current() }, [])
 
   const total = order.length
-  const survivors = order.filter((r) => r.is_survivor).length
-  const dead = total - survivors
+  const dead = order.filter((r) => !r.is_survivor).length
   // 与后端 calculateScores 用同一份公式：存活者恒为 (死亡人数 + 1)。
   // 旧写法在全员淘汰时取 dead，虽因无人存活而显示不出差异，但两份实现确实分叉了。
   const topScore = dead + 1
   const deadList = order.filter((r) => !r.is_survivor)
 
-  // 预览直接显示含首亮 +1 与击杀 +N 的最终分，与落库结果一致（ADR 0012 / 0013）。
+  // 行内分数直接显示含首亮 +1 与击杀 +N 的最终分，与落库结果一致（ADR 0012 / 0013）。
   // 后端 calculateScores 是同一份公式的权威实现，改动必须两处同步。
   const scores = order.map((r) => {
     const base = r.is_survivor ? topScore : dead - deadList.indexOf(r)
     const withReveal = r.player_id === firstRevealId ? base + 1 : base
     return withReveal + r.kill_count
   })
-  const maxScore = Math.max(...scores)
 
   // 击杀额度是**全局**的（ADR 0013 修订）：一局只淘汰 dead 人，全场最多记 dead 次击杀。
   // 逐人发额度会让 7 人场（6 死）全场按出 42 次，和「每击杀一人加一分」正好相反。
@@ -116,7 +210,7 @@ function MatchEntry({ season, players, submitRef, onSubmitted }) {
     const isMouse = e.pointerType === 'mouse' || e.pointerType === ''
     if (isMouse) {
       if (e.button !== 0) return                     // 只认左键
-      if (e.target.closest('.sort-toggle, .sort-reveal')) return   // 点在行内按钮上是点击，不是拖拽
+      if (e.target.closest('.sort-toggle, .sort-reveal, .kill-stepper')) return   // 点在行内按钮/滚动控件上是操作，不是拖拽
     } else if (!e.target.closest('.sort-handle')) {
       return
     }
@@ -270,7 +364,7 @@ function MatchEntry({ season, players, submitRef, onSubmitted }) {
   return (
     <>
       <div className="sort-hint">
-        拖住左侧 <b>⠿</b> 排淘汰顺序（<b>上方 = 最后存活</b>）。「存/亡」标记存活者，「亮」指定本局最先亮将者（<b>+1 分</b>，至多一人，再点取消）。下方分数旁点「杀」记一次击杀（<b>+1 分</b>），<b>全场合计上限 = 本局淘汰人数</b>，点「−」回退。
+        拖住左侧 <b>⠿</b> 排淘汰顺序（<b>上方 = 最后存活</b>）。「存/亡」标记存活者，「亮」指定本局最先亮将者（<b>+1 分</b>，至多一人，再点取消）。行尾击杀筹码上下滚动记数（<b>每格 +1 分</b>）：滚轮 / 上下滑 / 点上下半区 / 方向键均可，<b>全场合计上限 = 本局淘汰人数</b>，下滑回退。
       </div>
       <div className="sort-list" ref={listRef}>
         {order.map((r, i) => {
@@ -302,55 +396,17 @@ function MatchEntry({ season, players, submitRef, onSubmitted }) {
                 >
                   {r.is_survivor ? '存' : '亡'}
                 </button>
+                <KillStepper
+                  value={r.kill_count}
+                  remain={killLeft}
+                  name={r.name}
+                  onAdd={() => addKill(r.player_id)}
+                  onRemove={() => removeKill(r.player_id)}
+                />
               </div>
             </div>
           )
         })}
-      </div>
-      <div className="score-preview">
-        <div className="score-preview-title">
-          <span>分数预览</span>
-          <span className="top-score">存活 {survivors} · 淘汰 {dead} · 最高 {maxScore} 分</span>
-        </div>
-        <div className="kill-budget">
-          本局击杀合计 <b>{killUsed}</b> / {dead}
-          {dead > 0 && killLeft === 0 && <span className="kill-budget-full"> · 全场额度已用完</span>}
-        </div>
-        <div className="score-preview-grid">
-          {order.map((r, i) => (
-            <span
-              key={r.player_id}
-              className={`score-chip ${r.is_survivor ? 'survivor' : ''} ${firstRevealId === r.player_id ? 'first-reveal' : ''}`}
-            >
-              {r.name}<span className="val">{scores[i]}</span>
-              {/* 击杀分小控件：分数旁边显示本局击杀分，点「杀」累加一次、点「−」回退。
-                  放在这里而不是 .sort-item 行尾 —— 320px 下拖拽行放不下第三枚按钮。 */}
-              <span className="kill-ctrl">
-                {r.kill_count > 0 && (
-                  <button
-                    type="button"
-                    className="kill-minus"
-                    onClick={() => removeKill(r.player_id)}
-                    title="回退一次击杀（−1 分）"
-                    aria-label={`${r.name} 回退一次击杀`}
-                  >−</button>
-                )}
-                <button
-                  type="button"
-                  className={`kill-add ${r.kill_count > 0 ? 'has-kills' : ''}`}
-                  onClick={() => addKill(r.player_id)}
-                  disabled={dead === 0 || killLeft === 0}
-                  title={dead === 0 ? '本局无人淘汰，不能记击杀'
-                    : killLeft === 0 ? `本局 ${dead} 次击杀额度已用完`
-                    : `记一次击杀（+1 分，全场剩余 ${killLeft} 次）`}
-                  aria-label={`${r.name} 记一次击杀，当前 ${r.kill_count} 次`}
-                >
-                  杀<span className="kill-count">+{r.kill_count}</span>
-                </button>
-              </span>
-            </span>
-          ))}
-        </div>
       </div>
     </>
   )
