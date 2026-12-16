@@ -102,6 +102,25 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
+  // 弹窗打开时锁背景滚动。方向键在焦点不落在弹窗内可交互元素时（刚打开、焦点在
+  // "亮/存亡"按钮或空白处），会触发 documentElement 的默认滚动，背景跟着跳。
+  // 必须连 <html> 一起锁：真正的滚动容器是 documentElement，只锁 body 的话
+  // 页面滚动条还在，fixed 遮罩宽度少掉那 15px、右边缘露出一条亮
+  // （与 PrizePage 账单弹窗同一套做法）。.modal-body 自身 overflow-y:auto，
+  // 内部长列表的滚动不受影响。
+  useEffect(() => {
+    if (!modal) return;
+    const root = document.documentElement;
+    const prevBody = document.body.style.overflow;
+    const prevRoot = root.style.overflow;
+    document.body.style.overflow = 'hidden';
+    root.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBody;
+      root.style.overflow = prevRoot;
+    };
+  }, [modal]);
+
   const value = {
     authStep,
     confirmAction,
