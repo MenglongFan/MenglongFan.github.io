@@ -1119,15 +1119,15 @@ input{font-family:inherit;}
 /* inset 而不是 border-left：不改边框宽度，行高与拖拽落点测量保持原样。 */
 .sort-item.first-reveal{box-shadow:inset 2px 0 0 var(--gold);}
 
-/* 行内击杀滚动控件（2026-12-16）：替代原分数预览区的「杀/−」按键。
-   一枚窄筹码：上半区 +1、下半区 −1，滚轮 / 上下滑 / 方向键同样生效。
-   数值仍受全场合计 <= D 约束（ADR 0013），这里只换录入形态。 */
+/* 行内击杀滚动控件：与「亮」「亡」同族 —— 同为 34×34、圆角 11px、
+   var(--border-bright) 边框，静态时只露数字，视觉上是同一行的第三枚方框。
+   箭头是安静的 affordance：hover/focus 才浮现，不破坏三枚控件的一致性。
+   滚轮 / 上下滑 / 点击上下半区 / 方向键均可改数；数值仍受 Σkill <= D 约束。 */
 .kill-stepper{
   position:relative;flex-shrink:0;
-  width:26px;height:34px;border-radius:10px;
+  width:34px;height:34px;border-radius:11px;
   display:flex;flex-direction:column;align-items:center;justify-content:center;
-  border:1px solid rgba(233,200,124,0.32);
-  background:rgba(233,200,124,0.05);
+  border:1px solid var(--border-bright);background:transparent;
   color:var(--paper-mute);
   cursor:ns-resize;touch-action:none;
   user-select:none;-webkit-user-select:none;
@@ -1136,23 +1136,23 @@ input{font-family:inherit;}
   transition:border-color .2s,background .2s,box-shadow .2s,opacity .2s;
 }
 .kill-stepper:hover:not(.locked),.kill-stepper:focus-visible{
-  border-color:var(--gold);background:rgba(233,200,124,0.12);
+  border-color:var(--gold);background:var(--glass);
 }
 .kill-stepper.has-value{
-  background:rgba(233,200,124,0.20);
+  background:rgba(233,200,124,0.12);
   border-color:rgba(233,200,124,0.62);
   color:var(--gold-bright);
-  box-shadow:inset 0 0 9px rgba(233,200,124,0.14);
 }
 .kill-stepper.locked{opacity:0.34;cursor:default;}
 .kill-stepper-arrow{
+  position:absolute;left:50%;transform:translateX(-50%);
   width:0;height:0;
-  border-left:4px solid transparent;border-right:4px solid transparent;
-  opacity:0.45;pointer-events:none;transition:opacity .2s;
+  border-left:3px solid transparent;border-right:3px solid transparent;
+  opacity:0;pointer-events:none;transition:opacity .2s;
 }
-.kill-stepper-arrow.up{border-bottom:5px solid currentColor;}
-.kill-stepper-arrow.down{border-top:5px solid currentColor;}
-.kill-stepper:hover:not(.locked) .kill-stepper-arrow,.kill-stepper:focus-visible .kill-stepper-arrow{opacity:1;}
+.kill-stepper-arrow.up{top:2px;border-bottom:4px solid currentColor;}
+.kill-stepper-arrow.down{bottom:2px;border-top:4px solid currentColor;}
+.kill-stepper:hover:not(.locked) .kill-stepper-arrow,.kill-stepper:focus-visible .kill-stepper-arrow{opacity:0.6;}
 /* 数字滚动：窗口裁掉溢出，旧数出、新数入，方向由 anim.dir 决定。
    up（+1）= 新数从下方滚入、旧数向上滚出；down（-1）反向。
    key={value} 保证每次变数都重挂载、动画重放，不依赖 useEffect 的延迟帧。 */
@@ -2085,11 +2085,8 @@ input{font-family:inherit;}
   .sort-score{width:32px;font-size:19px;}
   .sort-actions{gap:4px;}
   .sort-reveal,.sort-toggle{width:28px;height:30px;font-size:13px;}
-  /* 行尾第三枚控件同样收紧，别把 .sort-name 再压窄。 */
-  .kill-stepper{width:22px;height:30px;border-radius:8px;}
-  .kill-stepper-arrow{border-left-width:3px;border-right-width:3px;}
-  .kill-stepper-arrow.up{border-bottom-width:4px;}
-  .kill-stepper-arrow.down{border-top-width:4px;}
+  /* 三枚控件同尺寸，行尾不出现异形胶囊。320px 下 .sort-name 仍留约 28px。 */
+  .kill-stepper{width:28px;height:30px;}
   .kill-stepper-val{font-size:13px;}
 }
 
