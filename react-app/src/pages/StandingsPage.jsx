@@ -17,16 +17,20 @@ const Crown = () => (
 // 逐局明细列表。榜首卡和榜单行共用同一份标记 —— 原先只有榜单行有，
 // 榜首卡（standings[0]）被单独渲染成 hero，没有展开入口，
 // 于是「点任意一行看逐局明细」这句话对第一名不成立。
+//
+// 内容常驻 DOM（不再用 open && 卸载）：展开动画换成 grid-template-rows 0fr→1fr，
+// 折叠态必须有内容可供浏览器度量，否则第一帧从 0 插值会跳变。
+// 明细自身不滚动（无 max-height / overflow-y），完整铺开后由外层榜单区
+// .standings.height-guard 唯一承载滚动 —— 双层滚动 + 隐藏滚动条正是「滚不全」的根因。
 function PlayerDetail({ playerId, open, details }) {
+  const rows = details[playerId]
   return (
     <div className={`rank-detail ${open ? 'show' : ''}`}>
-      {open && (
-        details[playerId] === undefined ? (
+      <div className="rank-detail-inner">
+        {open && rows === undefined ? (
           <div className="detail-note">加载中...</div>
-        ) : details[playerId].length === 0 ? (
-          <div className="detail-note">暂无对局记录</div>
-        ) : (
-          details[playerId].map((d) => (
+        ) : rows && rows.length > 0 ? (
+          rows.map((d) => (
             <div className="detail-row" key={d.id}>
               <span className="d-left">
                 {/* 印章用 .d-top 打包：360px 下 .d-left 会竖排，
@@ -57,8 +61,10 @@ function PlayerDetail({ playerId, open, details }) {
               <span className="score-val">{d.score}分</span>
             </div>
           ))
-        )
-      )}
+        ) : rows && rows.length === 0 && open ? (
+          <div className="detail-note">暂无对局记录</div>
+        ) : null}
+      </div>
     </div>
   )
 }

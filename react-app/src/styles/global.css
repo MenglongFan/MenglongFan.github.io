@@ -65,8 +65,6 @@
   /* 暖色环境影：给「抬升」的那一张用，让高度带上鎏金的色温 */
   --shadow-warm:0 18px 48px -20px rgba(233,200,124,0.20);
 
-  /* 底部导航占位高度：浮动药丸 12px 下边距 + 7px 内边距 + 50px 内容 + 余量 */
-  --bottom-nav-h:78px;
 
   /* 字体：全部自托管（OFL-1.1），不依赖 Google Fonts / 任何外部 CDN。
      回退栈显式列出各平台中文字体，避免加载失败时退到 cursive/serif 这类
@@ -540,18 +538,26 @@ input{font-family:inherit;}
 }
 .rank-1 .rank-score{color:var(--gold);}
 
-/* ============ 展开明细 ============ */
+/* ============ 展开明细 ============
+   滚动只在 .standings.height-guard 那一层发生（见本节末高度护栏）。
+   原先这里 max-height:360px + overflow-y:auto + 隐藏滚动条 = 一个自己滚、又看不出
+   能滚的嵌套容器：明细超过 360px 就被截，用户以为整个页面滚不动。
+   现在改成 grid 0fr→1fr 的展开动画：
+   · 内容常驻 DOM（PlayerDetail 去掉 open && 卸载），浏览器能量到真实高度；
+   · 展开高度由 1fr 按内容撑开，不写死上限，6 局/10 局都不会被截；
+   · 没有 overflow / 滚动条，明细是普通文档流，跟着榜单区一起滚。
+   注意 inner 必须 min-height:0，否则 grid 子项有内容最小高度、0fr 收不回去。 */
 .rank-detail{
-  max-height:0;overflow:hidden;
+  display:grid;grid-template-rows:0fr;
   padding:0 14px 0 50px;
-  transition:max-height .4s cubic-bezier(.22,1,.36,1);
+  transition:grid-template-rows .4s cubic-bezier(.22,1,.36,1),
+             padding .4s cubic-bezier(.22,1,.36,1);
 }
 .rank-detail.show{
-  max-height:360px;padding:2px 14px 12px 50px;
-  overflow-y:auto;overscroll-behavior:contain;
-  scrollbar-width:none;-ms-overflow-style:none;
+  grid-template-rows:1fr;
+  padding:2px 14px 12px 50px;
 }
-.rank-detail.show::-webkit-scrollbar{width:0;height:0;display:none;}
+.rank-detail-inner{min-height:0;overflow:hidden;}
 
 .detail-row{
   display:flex;justify-content:space-between;align-items:center;
@@ -1908,7 +1914,10 @@ input{font-family:inherit;}
 
 /* ============ 页脚 ============ */
 .footer{
-  padding:20px 0 calc(var(--bottom-nav-h) + 10px);
+  /* 原为 calc(var(--bottom-nav-h) + 10px) = 88px，给已停用的底部药丸导航留位。
+     导航第八版改成左侧圆点后这段占位成了纯空白：它算进 useHeightGuard 的 after，
+     白白吃掉 88px 可用高度，正是「展开明细被截、下面还有空间」的另一半原因。 */
+  padding:20px 0 26px;
   text-align:center;
   font-family:var(--font-label);
   font-size:11px;color:var(--paper-mute);letter-spacing:0.3em;

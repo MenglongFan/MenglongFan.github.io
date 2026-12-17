@@ -11,10 +11,13 @@ import { useLayoutEffect } from 'react'
 // （赛季详情踩过）。这里减的两段都不含区域自身的高度：
 //   before = 区域顶边到文档顶
 //   after  = 区域底边到页脚底
-// after 对上限几乎不变（区域压矮多少，下面的页脚就跟着上移多少），所以反复计算会
-// 收敛到一个固定点。说「几乎」是有实测依据的：未裁剪 312px → 裁剪后 313px，差 1px
-// 来自 offsetHeight 取整（布局是小数、offsetHeight 是整数）；但连发 25 次 resize
-// 稳定在 313px 不再动 —— 跳一次就停，不是每轮都掉。
+//
+// 但 after 里含 footer 的 margin-top:auto 空余：区域被裁矮多少，这块空余就涨多少。
+// 若用「被裁后的 el.offsetHeight」去算，after ≈ innerHeight - before - el.offsetHeight，
+// avail 就退化成 el.offsetHeight 自己 —— 区域一旦被裁就再也长不回去（自锁）。
+// 症状：展开逐局明细后，下方明明有一大片空白，明细却只能在旧高度里滚。
+// 解法是每次 fit 前先解除自身的 --guard-max，让 el.offsetHeight 反映完整内容高度。
+// 这样 avail = 视口 − 上方 − 后方固定内容，与区域当前高度无关，不随裁剪漂移。
 //
 // 用 offsetTop/offsetHeight 而不是 getBoundingClientRect()：页面入场动画
 // （PageTransition 的 GSAP）会给祖先加 transform，rect 量到的是被变换过的值。
@@ -45,6 +48,12 @@ export function useHeightGuard(ref, deps = []) {
     const fit = () => {
       const footer = document.querySelector('.footer')
       if (!footer) return                       // 量不到就不设上限，退回「不裁剪」的旧行为
+      // 关键：量 before/after 之前先撤掉自己上一轮设的上限。
+      // el.offsetHeight 必须是「完整内容高度」，不能是被 --guard-max 裁过的高度，
+      // 否则 footer 的 margin-top:auto 会把裁掉的差值全吃进 after，
+      // avail 退化成 el.offsetHeight，形成「裁过就再也长不回」的自锁。
+      // 同步发生在同一帧的 useLayoutEffect 里，不会闪一下高再收回。
+      el.style.removeProperty('--guard-max')
       const before = offTop(el)
       const after = offTop(footer) + footer.offsetHeight - (offTop(el) + el.offsetHeight)
       const avail = window.innerHeight - before - after
@@ -53,7 +62,6 @@ export function useHeightGuard(ref, deps = []) {
       // 高度归零、直接看不见 —— 比页面滚动糟得多。护栏的职责是别让页面滚，
       // 不是把用户要看的东西藏起来，所以这种情况退回「不裁剪」，让页面正常滚。
       if (avail >= MIN_CAP) el.style.setProperty('--guard-max', avail + 'px')
-      else el.style.removeProperty('--guard-max')
       syncFade()
     }
 
@@ -61,12 +69,15 @@ export function useHeightGuard(ref, deps = []) {
     el.addEventListener('scroll', syncFade, { passive: true })
     window.addEventListener('resize', fit)
 
-    // 内容自己长高（多一行、或字体加载完）不会触发上面任何一条：被上限截住之后
-    // el 的盒子就固定了，既没有 resize、也不会引起自己的尺寸变化。
-    // 所以要盯它的**子节点**，不是它自己。加了行就重新挂一次观察对象。
-    const ro = new ResizeObserver(syncFade)
+    // 内容自己长高（多一行、字体加载完、或展开明细的 0.4s 动画逐帧长高）不会触发
+    // resize，被上限截住后 el 自己的尺寸也不变。所以要盯**子节点**：
+    // · 展开动画期间每帧长高 → ro 回调 → 重跑 fit，上限跟着新的完整高度走；
+    // · 只调 syncFade 不够：上限会停在动画第一帧（≈折叠高度）算出的值上。
+    // fit 改的是 el 的 max-height，不改子节点尺寸，不会自触发成环。
+    const onKidsResize = () => { fit() }
+    const ro = new ResizeObserver(onKidsResize)
     const observeKids = () => { ro.disconnect(); for (const k of el.children) ro.observe(k) }
-    const mo = new MutationObserver(() => { observeKids(); syncFade() })
+    const mo = new MutationObserver(() => { observeKids(); fit() })
     observeKids()
     mo.observe(el, { childList: true })
 
