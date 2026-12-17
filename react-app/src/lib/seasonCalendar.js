@@ -44,10 +44,6 @@ function weekdayMon(key) {
   return (parseKey(key).getDay() + 6) % 7
 }
 
-export function monthKeyOf(key) {
-  return key ? key.slice(0, 7) : null
-}
-
 function monthKeysBetween(startKey, endKey) {
   const start = parseKey(startKey)
   const end = parseKey(endKey)
@@ -122,35 +118,20 @@ export function buildCalendar(seasons, today) {
   }
 }
 
-// 默认视图：进行中的赛季落在「今天」所在的月份（= range.end 所在月），
-// 第一眼看到当前进度；没有进行中的就取最近一个月里排第一的赛季。
-export function defaultView(model) {
-  if (!model.months.length) return { monthKey: null, id: null }
+// 默认选中的赛季：优先进行中的；没有就取最新月份（months 升序，取最后一个）
+// 里排第一的 —— 月历全月平铺后不再挑月份，只需要挑人。
+export function defaultSelection(model) {
   for (const s of model.seasons) {
-    if (seasonStatus(s) !== 'active') continue
-    const range = model.rangeById.get(s.id)
-    if (!range) continue
-    const mk = monthKeyOf(range.end)
-    if (model.monthById.has(mk)) return { monthKey: mk, id: s.id }
+    if (seasonStatus(s) === 'active' && model.rangeById.has(s.id)) return s.id
   }
   const last = model.months[model.months.length - 1]
-  return { monthKey: last.key, id: last.ids[0] }
+  return last ? last.ids[0] : null
 }
 
-// 校验「月份 + 选中赛季」是否仍然成立。不成立时只能改月份，不擅自换掉用户
-// 选中的赛季 —— 状态变化（如进行中→暂存）会把它的日期收口到起始日那一天。
-export function normalizeView(view, model) {
-  if (!model.months.length) return { monthKey: null, id: null }
-  const id = view ? view.id : null
-  const range = model.rangeById.get(id)
-  if (!range) return defaultView(model)
-  const mk = view.monthKey
-  const month = model.monthById.get(mk)
-  if (month && month.ids.includes(id)) return { monthKey: mk, id }
-  const endMonth = monthKeyOf(range.end)
-  const target = model.monthById.get(endMonth)
-  if (target && target.ids.includes(id)) return { monthKey: endMonth, id }
-  return { monthKey: monthKeyOf(range.start), id }
+// 选中的赛季不在了（尚未选过 / 数据变化后失效）就落回默认；否则保持用户的选择。
+// 状态变化（如进行中→暂存）只改变它条形的时间形状，不换选中项。
+export function normalizeSelection(id, model) {
+  return model.rangeById.has(id) ? id : defaultSelection(model)
 }
 
 /**

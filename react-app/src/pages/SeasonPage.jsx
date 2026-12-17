@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useLayoutEffect, useCallback } from 'react'
 import { api, getDefaultSeasonName, seasonStatus, SEASON_STATUS_TEXT } from '../lib/api'
-import { buildCalendar, buildMonthGrid, normalizeView, todayKey } from '../lib/seasonCalendar'
+import { buildCalendar, buildMonthGrid, normalizeSelection, todayKey } from '../lib/seasonCalendar'
 import { useAuth } from '../lib/auth'
 import { useAuthGate } from '../lib/authGate'
 import Avatar from '../components/Avatar'
@@ -501,8 +501,9 @@ function SeasonDetail({ season, standings }) {
 // 都看不出来。改成月历格后：格子里是「日」，赛季是横铺在日期上的条，跨周/
 // 跨月自动接续，同一天交接的两个赛季自然分到相邻两道。
 //
-// 交互：月历负责「看和选」，选中的赛季在下方操作卡里给暂存/恢复/结束/查看。
-// 这样按钮不用塞进 20px 高的格子里，手机上也不会点错。
+// 所有月份纵向平铺（最新月在上，进行中的赛季首屏可见），不设月份切换。
+// 交互：月历负责「看和选」，选中的赛季在**吸顶**操作卡里给暂存/恢复/结束/查看 ——
+// 卡在页面顶部，翻到下面几个月点任意一条都立刻看得到反馈，按钮也不用塞进格子里。
 
 const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日']
 
@@ -538,95 +539,65 @@ function SeasonBar({ seg, selected, onSelect }) {
   )
 }
 
-function SeasonCalendar({ calendar, grid, cur, onMonth, onSelect }) {
-  const tabsRef = useRef(null)
-  const years = calendar.months.map((m) => m.year)
-  const multiYear = Math.min(...years) !== Math.max(...years)
-
-  // 月份多到横向溢出时，把当前月标签滚进标签条自己的可视区。
-  // 不调 scrollIntoView：那会连页面一起滚。
-  useEffect(() => {
-    const bar = tabsRef.current
-    if (!bar) return
-    const el = bar.querySelector('.cal-tab.is-on')
-    if (!el) return
-    const left = el.offsetLeft
-    const right = left + el.offsetWidth
-    if (left < bar.scrollLeft) bar.scrollTo({ left, behavior: 'smooth' })
-    else if (right > bar.scrollLeft + bar.clientWidth) {
-      bar.scrollTo({ left: right - bar.clientWidth, behavior: 'smooth' })
-    }
-  }, [cur.monthKey])
-
+// 单个月份的月历卡：标题 + 星期行 + 每周（日期行 + 赛季条道）
+function MonthCard({ grid, selId, onSelect }) {
   return (
-    <div className="season-cal">
-      <div className="cal-tabs" ref={tabsRef} role="group" aria-label="选择月份">
-        {calendar.months.map((m) => {
-          const on = m.key === cur.monthKey
-          return (
-            <button
-              key={m.key}
-              type="button"
-              aria-pressed={on}
-              className={`cal-tab${on ? ' is-on' : ''}`}
-              onClick={() => onMonth(m.key)}
-            >
-              <span className="ct-m">
-                {multiYear ? `${String(m.year).slice(2)}年${m.month}月` : `${m.month}月`}
-              </span>
-              <span className="ct-c">{m.ids.length}</span>
-            </button>
-          )
-        })}
+    <section className="cal-card" aria-label={`${grid.year} 年 ${grid.month} 月`}>
+      <div className="cal-hd">
+        <div className="cal-title">{grid.year} 年 {grid.month} 月</div>
+        <div className="cal-sum">{grid.count} 个赛季</div>
       </div>
-
-      <div className="cal-card">
-        <div className="cal-hd">
-          <div className="cal-title">{grid.year} 年 {grid.month} 月</div>
-          <div className="cal-sum">{grid.count} 个赛季</div>
-        </div>
-        <div className="cal-wd" aria-hidden="true">
-          {WEEKDAY_LABELS.map((w, i) => (
-            <span key={w} className={i >= 5 ? 'wk' : undefined}>{w}</span>
-          ))}
-        </div>
-        {/* key 跟随月份：换月时整块重放入场淡入，不重播选中态 */}
-        <div className="cal-weeks" key={grid.key}>
-          {grid.weeks.map((week) => (
-            <div className="cal-week" key={week.key}>
-              <div className="cal-days">
-                {week.days.map((d) => (
-                  <div
-                    key={d.key}
-                    className={`cal-day${d.inMonth ? '' : ' out'}${d.isToday ? ' today' : ''}`}
-                  >
-                    <span className="cal-day-n">{d.day}</span>
-                  </div>
+      <div className="cal-wd" aria-hidden="true">
+        {WEEKDAY_LABELS.map((w, i) => (
+          <span key={w} className={i >= 5 ? 'wk' : undefined}>{w}</span>
+        ))}
+      </div>
+      <div className="cal-weeks">
+        {grid.weeks.map((week) => (
+          <div className="cal-week" key={week.key}>
+            <div className="cal-days">
+              {week.days.map((d) => (
+                <div
+                  key={d.key}
+                  className={`cal-day${d.inMonth ? '' : ' out'}${d.isToday ? ' today' : ''}`}
+                >
+                  <span className="cal-day-n">{d.day}</span>
+                </div>
+              ))}
+            </div>
+            {week.lanes > 0 && (
+              <div
+                className="cal-lanes"
+                style={{ gridTemplateRows: `repeat(${week.lanes}, var(--cal-bar-h))` }}
+              >
+                {week.segs.map((sg) => (
+                  <SeasonBar
+                    key={sg.season.id}
+                    seg={sg}
+                    selected={sg.season.id === selId}
+                    onSelect={onSelect}
+                  />
                 ))}
               </div>
-              {week.lanes > 0 && (
-                <div
-                  className="cal-lanes"
-                  style={{ gridTemplateRows: `repeat(${week.lanes}, var(--cal-bar-h))` }}
-                >
-                  {week.segs.map((sg) => (
-                    <SeasonBar
-                      key={sg.season.id}
-                      seg={sg}
-                      selected={sg.season.id === cur.id}
-                      onSelect={onSelect}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-        <div className="cal-legend">
-          <span><i className="cal-dot active" />进行中</span>
-          <span><i className="cal-dot paused" />已暂存</span>
-          <span><i className="cal-dot ended" />已结束</span>
-        </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+// 全月纵向平铺（最新月在上），图例只放一份在所有月份之后
+function SeasonCalendar({ grids, selId, onSelect }) {
+  return (
+    <div className="season-cal" role="group" aria-label="赛季月历">
+      {grids.map((grid) => (
+        <MonthCard key={grid.key} grid={grid} selId={selId} onSelect={onSelect} />
+      ))}
+      <div className="cal-legend">
+        <span><i className="cal-dot active" />进行中</span>
+        <span><i className="cal-dot paused" />已暂存</span>
+        <span><i className="cal-dot ended" />已结束</span>
       </div>
     </div>
   )
@@ -736,9 +707,9 @@ export default function SeasonPage() {
   // 建新赛季时对「当前进行中的赛季」的处理方式：'pause' | 'end' | null
   const resolveRef = useRef(null)
 
-  // 日历视图：选中的月份 + 选中的赛季。null 表示还没选过，渲染时由
-  // normalizeView 落默认值（进行中赛季所在的月；没有就最近一个月）。
-  const [view, setView] = useState({ monthKey: null, id: null })
+  // 当前选中的赛季。null 表示还没选过，渲染时由 normalizeSelection
+  // 落默认值（进行中优先；没有就最新月份里排第一的）。
+  const [selectedId, setSelectedId] = useState(null)
   // 「今天」在挂载时取一次：用于「今日」圈与进行中赛季的右端
   const [today] = useState(() => todayKey())
 
@@ -764,31 +735,17 @@ export default function SeasonPage() {
 
   // 派生日历模型：月份分组、每月赛季排序、默认选中。数据一变就跟着重算。
   const calendar = useMemo(() => buildCalendar(seasons, today), [seasons, today])
-  const cur = useMemo(() => normalizeView(view, calendar), [view, calendar])
-  const grid = useMemo(
-    () => (cur.monthKey ? buildMonthGrid(calendar, cur.monthKey, today) : null),
-    [calendar, cur.monthKey, today]
+  const selId = useMemo(() => normalizeSelection(selectedId, calendar), [selectedId, calendar])
+  // 全月纵向平铺，最新月在上：进行中的赛季通常在顶部首屏就能看到，不用翻到底
+  const grids = useMemo(
+    () => calendar.months.slice().reverse().map((m) => buildMonthGrid(calendar, m.key, today)),
+    [calendar, today]
   )
-  const focus = cur.id != null ? calendar.seasonById.get(cur.id) : null
-  const focusRange = cur.id != null ? calendar.rangeById.get(cur.id) : null
+  const focus = selId != null ? calendar.seasonById.get(selId) : null
+  const focusRange = selId != null ? calendar.rangeById.get(selId) : null
 
-  // 切月：选中的赛季跨这个月就保持不动，否则选这个月里排第一的（进行中优先、其次更晚）
-  const pickMonth = (key) => {
-    setView((v) => {
-      const now = normalizeView(v, calendar)
-      const m = calendar.monthById.get(key)
-      if (!m) return now
-      return m.ids.includes(now.id) ? { monthKey: key, id: now.id } : { monthKey: key, id: m.ids[0] }
-    })
-  }
-
-  // 点月历里的赛季条：只换选中项，不换月
-  const selectSeason = (id) => {
-    setView((v) => {
-      const now = normalizeView(v, calendar)
-      return { monthKey: now.monthKey, id }
-    })
-  }
+  // 点月历里的赛季条：换选中项，顶部吸顶操作卡跟着换
+  const selectSeason = (id) => setSelectedId(id)
 
   // 结束罚金弹窗里的「查看奖池」需要路由跳转
   const navigatePrize = () => { window.location.hash = '#/prize' }
@@ -828,8 +785,8 @@ export default function SeasonPage() {
       if (resolveRef.current) body.resolve_active = resolveRef.current
       const result = await api('/api/season', { method: 'POST', auth: true, body: JSON.stringify(body) })
       await load()
-      // 新建后把视图复位：normalizeView 会默认落在新的进行中赛季上
-      setView({ monthKey: null, id: null })
+      // 新建后复位选中：normalizeSelection 会默认选中新的进行中赛季
+      setSelectedId(null)
 
       if (result.resolved_active && result.resolved_active.action === 'end') {
         // 旧赛季被结算了 —— 钱进奖池了，得给单子（并替换当前的新建弹窗）
@@ -896,10 +853,6 @@ export default function SeasonPage() {
         body: JSON.stringify(action ? { resolve_active: action } : {}),
       })
       await load()
-      // 恢复后这个赛季变成「起始日 → 今天」的进行中长条：把视图带回今天所在月
-      // （normalizeView 遇到 monthKey=null 会取 range.end 的月份），
-      // 否则停在原来那个月只能看到它的起始日那一段。
-      setView({ monthKey: null, id })
       if (result.resolved_active && result.resolved_active.action === 'end') {
         showFines(result.resolved_active.name, result.settled_fines || [], result.new_balance)
       } else if (result.resolved_active) {
@@ -964,15 +917,7 @@ export default function SeasonPage() {
           </div>
         ) : (
           <>
-            {grid && (
-              <SeasonCalendar
-                calendar={calendar}
-                grid={grid}
-                cur={cur}
-                onMonth={pickMonth}
-                onSelect={selectSeason}
-              />
-            )}
+            {/* 操作卡在前且吸顶：平铺后的月历很长，点任意月份里的条都看得到反馈 */}
             {focus && (
               <SeasonFocus
                 season={focus}
@@ -982,6 +927,9 @@ export default function SeasonPage() {
                 onEnd={endSeason}
                 onView={viewSeason}
               />
+            )}
+            {grids.length > 0 && (
+              <SeasonCalendar grids={grids} selId={selId} onSelect={selectSeason} />
             )}
           </>
         )}
