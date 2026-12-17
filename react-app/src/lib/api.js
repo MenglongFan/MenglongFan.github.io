@@ -54,14 +54,11 @@ export function getDefaultSeasonName() {
 
 // 赛季三态：active 进行中 / paused 已暂存 / ended 已结束
 //
-// 后端 seasons.status 是唯一真相。这里对旧响应兜一次底（老 Worker 只返回 is_active），
-// 免得前后端版本错开的那段时间页面直接白屏 —— 部署不是原子的，这个窗口真实存在。
+// 判定逻辑已挪到 seasonCalendar.js（日历纯函数模块不能反向依赖 api.js），
+// 这里原样 re-export，既有调用方仍从 lib/api 取，导出签名不变。
 export const SEASON_STATUS_TEXT = { active: '进行中', paused: '已暂存', ended: '已结束' }
 
-export function seasonStatus(season) {
-  if (!season) return null
-  return season.status || (season.is_active ? 'active' : 'ended')
-}
+export { seasonStatus } from './seasonCalendar'
 
 // 处理头像 URL：站内相对路径统一解析为根绝对路径，
 // 这样应用部署在任意子路径（如 /scoring/）下头像都不会 404

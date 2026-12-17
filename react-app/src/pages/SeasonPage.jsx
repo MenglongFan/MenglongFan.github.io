@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useLayoutEffect, useCallback } from 'react'
 import { api, getDefaultSeasonName, seasonStatus, SEASON_STATUS_TEXT } from '../lib/api'
+import { buildCalendar, buildMonthGrid, normalizeView, todayKey } from '../lib/seasonCalendar'
 import { useAuth } from '../lib/auth'
 import { useAuthGate } from '../lib/authGate'
 import Avatar from '../components/Avatar'
@@ -494,33 +495,177 @@ function SeasonDetail({ season, standings }) {
   )
 }
 
-// 赛季三态：active 进行中 / paused 已暂存 / ended 已结束。
-// 判定与文案都在 lib/api.js 里，三个页面共用一套，别各写一份。
-// 赛季列表项：主页面和「赛季管理」弹窗共用
-function SeasonItem({ s, onPause, onResume, onEnd, onView }) {
-  const status = seasonStatus(s)
+// ============ 赛季日历（月历布局） ============
+//
+// 原先是一叠行：每行只有日期字符串，赛季跨了几天、前后是否衔接、哪个月空闲
+// 都看不出来。改成月历格后：格子里是「日」，赛季是横铺在日期上的条，跨周/
+// 跨月自动接续，同一天交接的两个赛季自然分到相邻两道。
+//
+// 交互：月历负责「看和选」，选中的赛季在下方操作卡里给暂存/恢复/结束/查看。
+// 这样按钮不用塞进 20px 高的格子里，手机上也不会点错。
+
+const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日']
+
+// 月历里的一条赛季段 = 某赛季落在某一周里的部分（跨周拆成多段）。
+function SeasonBar({ seg, selected, onSelect }) {
+  const s = seg.season
+  const st = seasonStatus(s)
+  const r = seg.range
+  const when = r.start === r.end ? r.start : `${r.start} → ${r.end}`
+  const label = `${s.name}，${when}，${s.match_count}局，${SEASON_STATUS_TEXT[st]}`
+  const cls = [
+    'cal-bar', `st-${st}`,
+    selected ? 'is-sel' : '',
+    seg.cutL ? 'cut-l' : '',
+    seg.cutR ? 'cut-r' : '',
+    // 不到 3 列宽放不下「名字 + 局数」：只留居中的局数，名字交给 title / 下方操作卡
+    seg.len < 3 ? 'is-num' : '',
+  ].filter(Boolean).join(' ')
   return (
-    <div className={`season-item ${status}`}>
-      <div className="s-main">
-        <div className="s-name">{s.name}</div>
-        <div className="s-meta">
-          {s.started_at ? s.started_at.slice(0, 10) : ''}
-          {status === 'ended'
-            ? (s.ended_at ? ' → ' + s.ended_at.slice(0, 10) : '')
-            : ` · ${SEASON_STATUS_TEXT[status]}`}
+    <button
+      type="button"
+      className={cls}
+      style={{ gridColumn: `${seg.startCol + 1} / span ${seg.len}`, gridRow: seg.lane + 1 }}
+      aria-pressed={selected}
+      aria-label={label}
+      title={label}
+      onClick={() => onSelect(s.id)}
+    >
+      {/* 「N局」恒在；短条（.is-num）藏掉名字只留局数，避免挤出「7 …」这种碎屑 */}
+      <span className="cal-bar-name">{s.name}</span>
+      <span className="cal-bar-n">{s.match_count}局</span>
+    </button>
+  )
+}
+
+function SeasonCalendar({ calendar, grid, cur, onMonth, onSelect }) {
+  const tabsRef = useRef(null)
+  const years = calendar.months.map((m) => m.year)
+  const multiYear = Math.min(...years) !== Math.max(...years)
+
+  // 月份多到横向溢出时，把当前月标签滚进标签条自己的可视区。
+  // 不调 scrollIntoView：那会连页面一起滚。
+  useEffect(() => {
+    const bar = tabsRef.current
+    if (!bar) return
+    const el = bar.querySelector('.cal-tab.is-on')
+    if (!el) return
+    const left = el.offsetLeft
+    const right = left + el.offsetWidth
+    if (left < bar.scrollLeft) bar.scrollTo({ left, behavior: 'smooth' })
+    else if (right > bar.scrollLeft + bar.clientWidth) {
+      bar.scrollTo({ left: right - bar.clientWidth, behavior: 'smooth' })
+    }
+  }, [cur.monthKey])
+
+  return (
+    <div className="season-cal">
+      <div className="cal-tabs" ref={tabsRef} role="group" aria-label="选择月份">
+        {calendar.months.map((m) => {
+          const on = m.key === cur.monthKey
+          return (
+            <button
+              key={m.key}
+              type="button"
+              aria-pressed={on}
+              className={`cal-tab${on ? ' is-on' : ''}`}
+              onClick={() => onMonth(m.key)}
+            >
+              <span className="ct-m">
+                {multiYear ? `${String(m.year).slice(2)}年${m.month}月` : `${m.month}月`}
+              </span>
+              <span className="ct-c">{m.ids.length}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="cal-card">
+        <div className="cal-hd">
+          <div className="cal-title">{grid.year} 年 {grid.month} 月</div>
+          <div className="cal-sum">{grid.count} 个赛季</div>
+        </div>
+        <div className="cal-wd" aria-hidden="true">
+          {WEEKDAY_LABELS.map((w, i) => (
+            <span key={w} className={i >= 5 ? 'wk' : undefined}>{w}</span>
+          ))}
+        </div>
+        {/* key 跟随月份：换月时整块重放入场淡入，不重播选中态 */}
+        <div className="cal-weeks" key={grid.key}>
+          {grid.weeks.map((week) => (
+            <div className="cal-week" key={week.key}>
+              <div className="cal-days">
+                {week.days.map((d) => (
+                  <div
+                    key={d.key}
+                    className={`cal-day${d.inMonth ? '' : ' out'}${d.isToday ? ' today' : ''}`}
+                  >
+                    <span className="cal-day-n">{d.day}</span>
+                  </div>
+                ))}
+              </div>
+              {week.lanes > 0 && (
+                <div
+                  className="cal-lanes"
+                  style={{ gridTemplateRows: `repeat(${week.lanes}, var(--cal-bar-h))` }}
+                >
+                  {week.segs.map((sg) => (
+                    <SeasonBar
+                      key={sg.season.id}
+                      seg={sg}
+                      selected={sg.season.id === cur.id}
+                      onSelect={onSelect}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="cal-legend">
+          <span><i className="cal-dot active" />进行中</span>
+          <span><i className="cal-dot paused" />已暂存</span>
+          <span><i className="cal-dot ended" />已结束</span>
         </div>
       </div>
-      <div className="s-actions">
-        <span className="s-matches">{s.match_count}局</span>
-        {status === 'active' && (
-          <button className="s-btn quiet" onClick={() => onPause(s.id)}>暂存</button>
+    </div>
+  )
+}
+
+// 选中赛季的操作卡：日历里点哪条，这里就显示哪条，按钮与原先列表行完全同义。
+function SeasonFocus({ season, range, onPause, onResume, onEnd, onView }) {
+  const st = seasonStatus(season)
+  let meta = ''
+  if (range) {
+    if (st === 'ended') {
+      meta = range.start === range.end ? range.start : `${range.start} → ${range.end}`
+    } else if (st === 'active') {
+      meta = range.start === range.end ? `${range.start} 起` : `${range.start} 起 · 仍在进行`
+    } else {
+      // 暂存没有结束日期：后端只存了 started_at，不替它编一个结束日
+      meta = `${range.start} 起 · 无结束日期`
+    }
+  }
+  return (
+    <div className={`season-focus ${st}`}>
+      <div className="sf-hd">
+        <span className={`sf-status ${st}`}><i />{SEASON_STATUS_TEXT[st]}</span>
+        <span className="sf-matches"><b>{season.match_count}</b>局</span>
+      </div>
+      <div className="sf-name">{season.name}</div>
+      <div className="sf-range">{meta}</div>
+      <div className="sf-actions">
+        {st === 'active' && (
+          <button type="button" className="sf-btn quiet" onClick={() => onPause(season.id)}>暂存</button>
         )}
-        {status === 'paused' && (
-          <button className="s-btn gold" onClick={() => onResume(s.id)}>恢复</button>
+        {st === 'paused' && (
+          <button type="button" className="sf-btn gold" onClick={() => onResume(season.id)}>恢复</button>
         )}
-        {status === 'ended'
-          ? <button className="s-btn gold" onClick={() => onView(s.id)}>查看</button>
-          : <button className="s-btn" onClick={() => onEnd(s.id)}>结束</button>}
+        {st === 'ended' ? (
+          <button type="button" className="sf-btn gold" onClick={() => onView(season.id)}>查看</button>
+        ) : (
+          <button type="button" className="sf-btn" onClick={() => onEnd(season.id)}>结束</button>
+        )}
       </div>
     </div>
   )
@@ -591,10 +736,14 @@ export default function SeasonPage() {
   // 建新赛季时对「当前进行中的赛季」的处理方式：'pause' | 'end' | null
   const resolveRef = useRef(null)
 
-  // load() 返回刚拿到的列表，调用方要拿它去开弹窗（见 openManagerWith）
-  //
+  // 日历视图：选中的月份 + 选中的赛季。null 表示还没选过，渲染时由
+  // normalizeView 落默认值（进行中赛季所在的月；没有就最近一个月）。
+  const [view, setView] = useState({ monthKey: null, id: null })
+  // 「今天」在挂载时取一次：用于「今日」圈与进行中赛季的右端
+  const [today] = useState(() => todayKey())
+
   // seasonsRef 存同一份数据的最新值，给处理函数读。
-  // 处理函数（openCreate / resumeSeason / endSeason）**不能读 state 里的 seasons**：
+  // 处理函数（resumeSeason / endSeason / openCreate）**不能读 state 里的 seasons**：
   // 它们会被塞进 setModalContent 的 JSX 里，而那份 JSX 连同它捕获的变量会被冻住，
   // 弹窗里的按钮可能来自更早一次渲染。实测过：建完乙赛季后点甲的「恢复」，
   // 闭包里的 seasons 还是「只有甲」那一份，于是找不到「另一个进行中的赛季」，
@@ -613,40 +762,43 @@ export default function SeasonPage() {
   }
   useEffect(() => { load() }, [])
 
+  // 派生日历模型：月份分组、每月赛季排序、默认选中。数据一变就跟着重算。
+  const calendar = useMemo(() => buildCalendar(seasons, today), [seasons, today])
+  const cur = useMemo(() => normalizeView(view, calendar), [view, calendar])
+  const grid = useMemo(
+    () => (cur.monthKey ? buildMonthGrid(calendar, cur.monthKey, today) : null),
+    [calendar, cur.monthKey, today]
+  )
+  const focus = cur.id != null ? calendar.seasonById.get(cur.id) : null
+  const focusRange = cur.id != null ? calendar.rangeById.get(cur.id) : null
+
+  // 切月：选中的赛季跨这个月就保持不动，否则选这个月里排第一的（进行中优先、其次更晚）
+  const pickMonth = (key) => {
+    setView((v) => {
+      const now = normalizeView(v, calendar)
+      const m = calendar.monthById.get(key)
+      if (!m) return now
+      return m.ids.includes(now.id) ? { monthKey: key, id: now.id } : { monthKey: key, id: m.ids[0] }
+    })
+  }
+
+  // 点月历里的赛季条：只换选中项，不换月
+  const selectSeason = (id) => {
+    setView((v) => {
+      const now = normalizeView(v, calendar)
+      return { monthKey: now.monthKey, id }
+    })
+  }
+
   // 结束罚金弹窗里的「查看奖池」需要路由跳转
   const navigatePrize = () => { window.location.hash = '#/prize' }
-
-  // 弹「赛季管理」列表。
-  //
-  // list 从参数进来，**不读闭包里的 seasons** —— setModalContent 会把传进去的 JSX
-  // 连同它捕获的变量一起冻住，而调用它的那个函数可能来自更早的一次渲染。
-  // 「建完赛季再打开管理弹窗」就是这条：闭包里的 seasons 还是建之前那一份，
-  // 弹窗会显示旧列表（页面列表却是新的，看着像数据没保存）。
-  const openManagerWith = (list) => {
-    setModalContent('赛季管理',
-      <div>
-        {list.length === 0 && <div className="prize-empty">暂无赛季</div>}
-        {list.map((s) => (
-          <SeasonItem key={s.id} s={s}
-            onPause={pauseSeason} onResume={resumeSeason}
-            onEnd={endSeason} onView={viewSeason} />
-        ))}
-      </div>,
-      <button className="btn btn-ghost" onClick={closeModal}>完成</button>)
-  }
-
-  // 重新拉一次再弹，保证弹窗里的列表永远是最新的
-  const openManager = async () => {
-    const list = await load()
-    if (list) openManagerWith(list)
-  }
 
   // 罚金明细弹窗。两条路都用它：直接结束赛季，以及建新赛季时顺带结束旧赛季。
   const showFines = (seasonName, fines, newBalance) => {
     setModalContent('赛季已结束',
       <FineResult seasonName={seasonName} fines={fines} newBalance={newBalance}
         onViewPrize={() => { closeModal(); navigatePrize() }} />,
-      <button className="btn btn-ghost" onClick={openManager}>返回</button>)
+      <button className="btn btn-ghost" onClick={closeModal}>返回</button>)
   }
 
   const createForm = async () => {
@@ -660,7 +812,7 @@ export default function SeasonPage() {
     setModalContent('新建赛季',
       <SeasonCreate players={players} submitRef={createSubmitRef} />,
       <>
-        <button className="btn btn-ghost" onClick={openManager}>上一步</button>
+        <button className="btn btn-ghost" onClick={closeModal}>取消</button>
         <button className="btn btn-primary" onClick={submitCreate}>创建赛季</button>
       </>)
   }
@@ -675,16 +827,18 @@ export default function SeasonPage() {
       // （缺这个字段且有活跃赛季会返回 409），所以这里必须显式传。
       if (resolveRef.current) body.resolve_active = resolveRef.current
       const result = await api('/api/season', { method: 'POST', auth: true, body: JSON.stringify(body) })
-      const list = await load()
+      await load()
+      // 新建后把视图复位：normalizeView 会默认落在新的进行中赛季上
+      setView({ monthKey: null, id: null })
 
       if (result.resolved_active && result.resolved_active.action === 'end') {
-        // 旧赛季被结算了 —— 钱进奖池了，得给单子
+        // 旧赛季被结算了 —— 钱进奖池了，得给单子（并替换当前的新建弹窗）
         showFines(result.resolved_active.name, result.settled_fines || [], result.new_balance)
       } else if (result.resolved_active) {
-        openManagerWith(list)
+        closeModal()
         showToast(`已暂存「${result.resolved_active.name}」，新赛季已创建`, 'success')
       } else {
-        openManagerWith(list)
+        closeModal()
         showToast('赛季已创建', 'success')
       }
     } catch (e) { showToast(e.message, 'error') }
@@ -701,7 +855,7 @@ export default function SeasonPage() {
         setModalContent('当前赛季怎么办',
           <ActiveSeasonChoice active={active} intent="create"
             onPick={(action) => { resolveRef.current = action; createForm() }} />,
-          <button className="btn btn-ghost" onClick={openManager}>取消</button>)
+          <button className="btn btn-ghost" onClick={closeModal}>取消</button>)
         return
       }
       await createForm()
@@ -713,7 +867,7 @@ export default function SeasonPage() {
       const data = await api(`/api/standings?season_id=${id}`)
       setModalContent(`赛季 · ${data.season ? data.season.name : ''}`,
         <SeasonDetail season={data.season} standings={data.standings} />,
-        <button className="btn btn-ghost" onClick={openManager}>返回</button>)
+        <button className="btn btn-ghost" onClick={closeModal}>返回</button>)
     } catch (e) {
       showToast(e.message, 'error')
     }
@@ -721,13 +875,14 @@ export default function SeasonPage() {
 
   // 暂存：保留战绩、不结算罚金、可恢复。是这一组操作里唯一可逆的，
   // 所以文案里明说「以后可以恢复」，让人敢按。
+  // 动作完成后只刷新列表、留在当前页 —— 以前这里会再弹一个「赛季管理」弹窗，
+  // 那是赛季管理还只是弹窗时的遗留，现在它本身就是页面。
   const pauseSeason = (id) => {
     ensureAuth('赛季管理', () => {
       confirmAction('暂存这个赛季？战绩全部保留，以后可以恢复继续打，不会结算罚金。', async () => {
         try {
           await api(`/api/season/${id}/pause`, { method: 'POST', auth: true })
-          const list = await load()
-          openManagerWith(list)
+          await load()
           showToast('赛季已暂存', 'success')
         } catch (e) { showToast(e.message, 'error') }
       })
@@ -740,14 +895,18 @@ export default function SeasonPage() {
         method: 'POST', auth: true,
         body: JSON.stringify(action ? { resolve_active: action } : {}),
       })
-      const list = await load()
+      await load()
+      // 恢复后这个赛季变成「起始日 → 今天」的进行中长条：把视图带回今天所在月
+      // （normalizeView 遇到 monthKey=null 会取 range.end 的月份），
+      // 否则停在原来那个月只能看到它的起始日那一段。
+      setView({ monthKey: null, id })
       if (result.resolved_active && result.resolved_active.action === 'end') {
         showFines(result.resolved_active.name, result.settled_fines || [], result.new_balance)
       } else if (result.resolved_active) {
-        openManagerWith(list)
+        closeModal()
         showToast(`已暂存「${result.resolved_active.name}」，赛季已恢复`, 'success')
       } else {
-        openManagerWith(list)
+        closeModal()
         showToast('赛季已恢复', 'success')
       }
     } catch (e) { showToast(e.message, 'error') }
@@ -762,7 +921,7 @@ export default function SeasonPage() {
       setModalContent('当前赛季怎么办',
         <ActiveSeasonChoice active={active} intent="resume"
           onPick={(action) => doResume(id, action)} />,
-        <button className="btn btn-ghost" onClick={openManager}>取消</button>)
+        <button className="btn btn-ghost" onClick={closeModal}>取消</button>)
     })
   }
 
@@ -797,19 +956,35 @@ export default function SeasonPage() {
       />
 
       <section className="standings">
-        {seasons.length === 0 && (
+        {seasons.length === 0 ? (
           <div className="standings-empty" style={{ padding: '40px 20px' }}>
             <div className="seal">季</div>
             <div className="big">暂无赛季</div>
             <div>新建一个赛季开始记录</div>
           </div>
+        ) : (
+          <>
+            {grid && (
+              <SeasonCalendar
+                calendar={calendar}
+                grid={grid}
+                cur={cur}
+                onMonth={pickMonth}
+                onSelect={selectSeason}
+              />
+            )}
+            {focus && (
+              <SeasonFocus
+                season={focus}
+                range={focusRange}
+                onPause={pauseSeason}
+                onResume={resumeSeason}
+                onEnd={endSeason}
+                onView={viewSeason}
+              />
+            )}
+          </>
         )}
-
-        {seasons.map((s) => (
-          <SeasonItem key={s.id} s={s}
-            onPause={pauseSeason} onResume={resumeSeason}
-            onEnd={endSeason} onView={viewSeason} />
-        ))}
 
         <div className="cta" style={{ marginTop: seasons.length ? 16 : 0 }}>
           <GoldButton onClick={openCreate}>新建赛季</GoldButton>

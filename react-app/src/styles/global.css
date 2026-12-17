@@ -1264,54 +1264,275 @@ input{font-family:inherit;}
 .addbox-input:focus{border-bottom-color:var(--gold);}
 .addbox-input::placeholder{color:var(--paper-mute);font-weight:400;}
 
-/* ============ 赛季列表 ============ */
-.season-item{
-  display:flex;justify-content:space-between;align-items:center;
-  gap:12px;
-  padding:14px;
-  border:1px solid var(--border);border-radius:var(--radius);
-  margin-bottom:6px;
+/* ============ 赛季日历（月历布局） ============
+   赛季从「一叠行」改成月历格：日期铺在 7 列里，赛季是横跨其上的一条条。
+   跨周 / 跨月自动切成多段平口相接，同一天交接的两个赛季落到相邻两道。
+   交互分两层：月历负责「看和选」，选中的赛季在下方 .season-focus 里操作，
+   这样按钮不必挤进 20px 高的格子里。 */
+.season-cal{--cal-bar-h:22px;}
+
+/* 月份切换标签 */
+.cal-tabs{
+  display:flex;gap:7px;
+  margin:0 0 12px;padding:1px;
+  overflow-x:auto;scrollbar-width:none;
+}
+.cal-tabs::-webkit-scrollbar{display:none;}
+.cal-tab{
+  flex:0 0 auto;
+  display:inline-flex;align-items:center;gap:6px;
+  height:34px;padding:0 13px;
+  border:1px solid var(--border);border-radius:999px;
+  background:var(--glass);color:var(--paper-mute);
+  cursor:pointer;font:inherit;
+  transition:border-color .2s,background .2s,color .2s,box-shadow .2s;
+}
+.cal-tab .ct-m{
+  font-family:var(--font-serif);font-size:12.5px;font-weight:600;letter-spacing:0.04em;
+}
+.cal-tab .ct-c{
+  font-family:var(--font-display);font-size:12px;line-height:1;
+  opacity:0.8;
+}
+.cal-tab:hover{border-color:var(--border-bright);color:var(--paper-dim);}
+.cal-tab.is-on{
+  border-color:rgba(233,200,124,0.55);
+  background:rgba(233,200,124,0.12);
+  color:var(--gold-bright);
+  box-shadow:0 4px 18px -10px rgba(233,200,124,0.55);
+}
+.cal-tab.is-on .ct-c{color:var(--gold);opacity:0.95;}
+.cal-tab:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+
+/* 月历卡 */
+.cal-card{
+  position:relative;
+  padding:15px 13px 11px;
+  border:1px solid var(--border);
+  border-radius:var(--radius-lg);
   background:var(--glass);
   backdrop-filter:var(--glass-blur);
   -webkit-backdrop-filter:var(--glass-blur);
-  transition:all .2s;
+  overflow:hidden;
 }
-.season-item.active{border-color:rgba(233,200,124,0.38);background:rgba(233,200,124,0.06);}
-.season-item .s-main{min-width:0;flex:1;}
-.season-item .s-name{
-  font-size:14.5px;font-weight:600;color:var(--paper-bright);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+.cal-hd{
+  display:flex;align-items:baseline;justify-content:space-between;
+  gap:10px;padding:0 5px 9px;
 }
-.season-item .s-meta{
-  font-family:var(--font-label);
-  font-size:11px;color:var(--paper-mute);margin-top:4px;letter-spacing:0.05em;
+.cal-title{
+  font-family:var(--font-display);
+  font-size:20px;line-height:1.1;letter-spacing:0.04em;
+  background-image:linear-gradient(125deg,#FCF8EF 20%,#F6E3B4 70%,#E9C87C 100%);
+  -webkit-background-clip:text;background-clip:text;
+  color:transparent;-webkit-text-fill-color:transparent;
 }
-.season-item .s-matches{font-family:var(--font-display);font-size:16px;color:var(--gold);}
-.season-item .s-actions{display:flex;align-items:center;gap:10px;flex-shrink:0;}
-.season-item .s-btn{
-  padding:6px 15px;font-size:12px;border-radius:999px;
-  border:1px solid rgba(226,75,54,0.45);background:transparent;
-  color:var(--vermilion);cursor:pointer;transition:all .2s;font-weight:700;
-  font-family:var(--font-serif);
-  white-space:nowrap;flex-shrink:0;
+.cal-sum{
+  font-family:var(--font-label);font-size:11px;letter-spacing:0.07em;
+  color:var(--paper-mute);white-space:nowrap;
 }
-.season-item .s-btn:hover{background:var(--cinnabar);color:var(--paper-bright);border-color:var(--cinnabar);}
-.season-item .s-btn.gold{border-color:rgba(233,200,124,0.45);color:var(--gold);}
-.season-item .s-btn.gold:hover{background:rgba(233,200,124,0.16);color:var(--gold-bright);border-color:var(--gold);}
+.cal-wd{
+  display:grid;grid-template-columns:repeat(7,1fr);
+  padding:0 0 2px;
+  font-family:var(--font-label);font-size:10px;letter-spacing:0.05em;
+  color:var(--paper-mute);text-align:center;
+}
+.cal-wd span{height:20px;line-height:20px;}
+.cal-wd .wk{color:rgba(246,241,230,0.34);}
 
-/* 赛季三态。.active 沿用原来的金色调（进行中）；.paused 用中性亮边 ——
-   不能也用金色，那样和「进行中」分不出来。.ended 不加规则：
-   已结束的赛季以前就没有类名，保持原样，别顺手改掉用户满意的样子。 */
-.season-item.paused{border-color:var(--border-bright);}
-
-/* 次操作（暂存）。一行里最多两个胶囊，主操作是红的「结束」，所以这个要安静：
-   灰边、常规字重、不抢眼。奖池页那两个按钮上下叠着被点名过「比较丑」，
-   这里一律横排，且只有一个是视觉重点。 */
-.season-item .s-btn.quiet{
-  border-color:var(--border-bright);color:var(--paper-dim);font-weight:400;
+.cal-weeks{animation:calIn .26s ease both;}
+@keyframes calIn{
+  from{opacity:0;transform:translateY(4px);}
+  to{opacity:1;transform:none;}
 }
-.season-item .s-btn.quiet:hover{
-  background:var(--glass-2);color:var(--paper-bright);border-color:var(--border-bright);
+
+.cal-week{padding:3px 0 4px;}
+.cal-week + .cal-week{border-top:1px solid var(--hairline);}
+.cal-days{display:grid;grid-template-columns:repeat(7,1fr);}
+.cal-day{height:24px;display:flex;align-items:center;justify-content:center;}
+.cal-day-n{
+  font-family:var(--font-label);font-size:11.5px;line-height:1;
+  color:var(--paper-dim);letter-spacing:0.02em;
+}
+.cal-day.out .cal-day-n{color:rgba(246,241,230,0.22);}
+/* 今日：金色圆底 + 微微外发光。只圈日期数字，不占格、不影响赛季条位置 */
+.cal-day.today .cal-day-n{
+  display:flex;align-items:center;justify-content:center;
+  width:21px;height:21px;border-radius:50%;
+  background:var(--gold);color:#1B1206;
+  font-family:var(--font-display);font-weight:400;
+  box-shadow:0 0 12px rgba(233,200,124,0.45);
+}
+
+/* 每周的赛季条：7 列栅格，行数 = 该周最多同时并行的赛季数 */
+.cal-lanes{
+  display:grid;grid-template-columns:repeat(7,1fr);
+  column-gap:3px;row-gap:3px;
+  padding-top:2px;
+}
+.cal-bar{
+  appearance:none;-webkit-appearance:none;
+  margin:0;padding:0 6px;width:100%;min-width:0;
+  height:var(--cal-bar-h);
+  display:flex;align-items:center;gap:5px;
+  border:1px solid var(--border);border-radius:7px;
+  background:rgba(255,255,255,0.055);
+  color:var(--paper-dim);
+  font-family:var(--font-serif);font-size:11px;line-height:1;
+  text-align:left;cursor:pointer;overflow:hidden;
+  transition:background .2s,border-color .2s,color .2s,box-shadow .2s,filter .2s;
+}
+/* 续接端（跨周 / 跨月 / 仍在进行）画平口，只有真实起止日收圆角 */
+.cal-bar.cut-l{border-top-left-radius:2px;border-bottom-left-radius:2px;}
+.cal-bar.cut-r{border-top-right-radius:2px;border-bottom-right-radius:2px;}
+/* 1–2 列宽的短条：塞不下「名字 + 局数」，只留居中的局数，避免挤出「7 …」这种碎屑 */
+.cal-bar.is-num{justify-content:center;gap:0;padding:0 2px;}
+.cal-bar.is-num .cal-bar-name{display:none;}
+.cal-bar-name{
+  flex:1 1 auto;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  letter-spacing:0.01em;
+}
+.cal-bar-n{
+  flex:0 0 auto;
+  font-family:var(--font-display);font-size:10.5px;letter-spacing:0.02em;
+  color:var(--gold-deep);
+}
+.cal-bar.st-ended:hover{
+  background:rgba(255,255,255,0.10);
+  border-color:var(--border-bright);
+  color:var(--paper-bright);
+}
+/* 进行中：整条鎏金渐变 + 深色字，是月历里唯一的实心件 */
+.cal-bar.st-active{
+  background:linear-gradient(115deg,var(--gold-bright) 0%,var(--gold) 50%,var(--gold-deep) 100%);
+  border-color:rgba(255,238,196,0.7);
+  color:#231704;font-weight:600;
+  box-shadow:0 3px 14px -5px rgba(233,200,124,0.65);
+}
+.cal-bar.st-active .cal-bar-n{color:#231704;font-weight:600;}
+.cal-bar.st-active:hover{filter:brightness(1.05);}
+/* 已暂存：虚线框 + 透明底，和「进行中」「已结束」一眼可分 */
+.cal-bar.st-paused{
+  background:rgba(255,255,255,0.025);
+  border:1px dashed rgba(246,241,230,0.36);
+  color:var(--paper-mute);
+}
+.cal-bar.st-paused .cal-bar-n{color:var(--paper-mute);}
+.cal-bar.st-paused:hover{border-color:rgba(246,241,230,0.55);color:var(--paper-dim);}
+
+/* 选中态：只加亮边 / 底色，不改尺寸 —— 日历格不能因点选而重排 */
+.cal-bar.is-sel{position:relative;z-index:1;}
+.cal-bar.st-ended.is-sel{
+  background:rgba(233,200,124,0.14);
+  border-color:rgba(233,200,124,0.78);
+  color:var(--paper-bright);
+  box-shadow:0 0 0 1px rgba(233,200,124,0.35),0 4px 14px -6px rgba(233,200,124,0.5);
+}
+.cal-bar.st-ended.is-sel .cal-bar-n{color:var(--gold);}
+.cal-bar.st-active.is-sel{
+  box-shadow:0 0 0 2px rgba(252,248,239,0.82),0 4px 18px -4px rgba(233,200,124,0.75);
+}
+.cal-bar.st-paused.is-sel{
+  border-color:rgba(246,241,230,0.72);
+  color:var(--paper-bright);
+  box-shadow:0 0 0 1px rgba(246,241,230,0.22);
+}
+.cal-bar:focus-visible{outline:2px solid var(--gold-bright);outline-offset:1px;}
+
+/* 图例 */
+.cal-legend{
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;
+  margin-top:8px;padding:9px 5px 0;
+  border-top:1px solid var(--hairline);
+  font-family:var(--font-label);font-size:10px;letter-spacing:0.06em;
+  color:var(--paper-mute);
+}
+.cal-legend span{display:inline-flex;align-items:center;gap:5px;}
+.cal-dot{display:inline-block;width:12px;height:8px;border-radius:3px;}
+.cal-dot.active{background:linear-gradient(115deg,var(--gold-bright),var(--gold-deep));}
+.cal-dot.paused{border:1px dashed rgba(246,241,230,0.45);}
+.cal-dot.ended{background:rgba(255,255,255,0.09);border:1px solid var(--border);}
+
+/* 选中赛季的操作卡 */
+.season-focus{
+  margin-top:12px;
+  padding:14px 16px 15px;
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  background:var(--glass);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
+  transition:border-color .25s,background .25s;
+}
+.season-focus.active{border-color:rgba(233,200,124,0.38);background:rgba(233,200,124,0.06);}
+.season-focus.paused{border-color:var(--border-bright);}
+.sf-hd{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:10px;margin-bottom:7px;
+}
+.sf-status{
+  display:inline-flex;align-items:center;gap:6px;
+  font-family:var(--font-label);font-size:11px;letter-spacing:0.08em;
+}
+.sf-status i{width:6px;height:6px;border-radius:50%;flex-shrink:0;}
+.sf-status.active{color:var(--gold);}
+.sf-status.active i{background:var(--gold);box-shadow:0 0 8px var(--gold-glow);}
+.sf-status.paused{color:var(--paper-dim);}
+.sf-status.paused i{background:transparent;border:1px solid var(--paper-dim);}
+.sf-status.ended{color:var(--paper-mute);}
+.sf-status.ended i{background:var(--paper-mute);}
+.sf-matches{
+  font-family:var(--font-label);font-size:11px;letter-spacing:0.06em;
+  color:var(--paper-mute);white-space:nowrap;
+}
+.sf-matches b{
+  font-family:var(--font-display);font-weight:400;font-size:21px;line-height:1;
+  color:var(--gold);margin-right:3px;vertical-align:-2px;
+}
+.sf-name{
+  font-family:var(--font-serif);font-size:17px;font-weight:600;line-height:1.35;
+  color:var(--paper-bright);margin-bottom:4px;overflow-wrap:anywhere;
+}
+.sf-range{
+  font-family:var(--font-label);font-size:11.5px;letter-spacing:0.05em;
+  color:var(--paper-mute);
+}
+.sf-actions{display:flex;gap:9px;margin-top:13px;}
+.sf-btn{
+  flex:1 1 0;min-width:0;height:38px;padding:0 14px;
+  border-radius:999px;
+  border:1px solid rgba(226,75,54,0.45);
+  background:transparent;color:var(--vermilion);
+  font-family:var(--font-serif);font-size:13px;font-weight:700;letter-spacing:0.04em;
+  cursor:pointer;white-space:nowrap;
+  transition:background .2s,color .2s,border-color .2s,transform .15s;
+}
+.sf-btn:hover{background:var(--cinnabar);color:var(--paper-bright);border-color:var(--cinnabar);}
+.sf-btn:active{transform:scale(0.985);}
+.sf-btn.quiet{border-color:var(--border-bright);color:var(--paper-dim);font-weight:500;}
+.sf-btn.quiet:hover{background:var(--glass-2);color:var(--paper-bright);border-color:var(--border-bright);}
+.sf-btn.gold{border-color:rgba(233,200,124,0.45);color:var(--gold);}
+.sf-btn.gold:hover{background:rgba(233,200,124,0.16);color:var(--gold-bright);border-color:var(--gold);}
+.sf-btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+
+/* 窄屏收紧：320px 下每列约 37px，单日条只有「N局」放得下名字让位 */
+@media(max-width:400px){
+  .cal-card{padding:13px 10px 10px;}
+  .cal-title{font-size:18px;}
+  .cal-week{padding:2px 0 3px;}
+  .cal-lanes{column-gap:2px;row-gap:2px;}
+  .cal-bar{padding:0 4px;gap:3px;}
+  .cal-bar-name{font-size:10.5px;}
+  .cal-bar-n{font-size:10px;}
+  .sf-name{font-size:16px;}
+  .sf-btn{height:36px;}
+}
+@media(max-width:360px){
+  .season-cal{--cal-bar-h:21px;}
+  .cal-card{padding:12px 8px 9px;}
+  .cal-hd{padding:0 4px 8px;}
+  .cal-day{height:22px;}
+  .cal-day.today .cal-day-n{width:20px;height:20px;}
 }
 
 /* 「当前赛季怎么办」选择框。
@@ -2136,8 +2357,6 @@ input{font-family:inherit;}
   .bottom-nav-item svg{width:18px;height:18px;}
   .prize-total .amount{font-size:38px;}
   .prize-total .amount .yuan{font-size:18px;}
-  .season-item{flex-wrap:wrap;}
-  .season-item .s-actions{width:100%;justify-content:flex-end;}
   /* 320px 下三枚行尾控件 + 头像/名次/把手，留给 .sort-name 的只有十几 px。
      隐藏行内分数把宽度还给名字；最终分在提交后的榜单可见，录入中以击杀数为准。 */
   .sort-score{display:none;}
