@@ -122,7 +122,12 @@ export default function RosterPage() {
 
   // 无缝循环：渲染两份相同列表，track 位移 -50% 正好是一组宽度。
   // 每张卡用 margin-right 造间距（不用 flex gap），这样两组之间是同一间距，循环无跳变。
-  const loop = players.length ? [...players, ...players] : []
+  // 排序：按总分降序，与积分榜方向一致；同分保持 created_at 原序（sort 稳定）。
+  const sortedPlayers = useMemo(
+    () => [...players].sort((a, b) => (statsById[b.id]?.totalScore || 0) - (statsById[a.id]?.totalScore || 0)),
+    [players, statsById]
+  )
+  const loop = sortedPlayers.length ? [...sortedPlayers, ...sortedPlayers] : []
   const marqueeDuration = Math.max(players.length, 1) * 2.4
 
   return (

@@ -41,7 +41,6 @@ function EntryDrum({ seasonName, onStrike }) {
         onClick={strike}
         aria-label={`开始录入：为「${seasonName}」记录一局对局`}
       >
-        <span className="drum-orbit" aria-hidden="true" />
         <span className="drum-rim" aria-hidden="true">
           {DRUM_STUDS.map((i) => <i key={i} style={{ '--i': i }} />)}
         </span>
