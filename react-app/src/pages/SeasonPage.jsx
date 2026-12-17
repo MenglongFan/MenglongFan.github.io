@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useLayoutEffect, useCallback } from 'react'
 import { api, getDefaultSeasonName, seasonStatus, SEASON_STATUS_TEXT } from '../lib/api'
-import { buildMonthGrid, groupEndedByDate, monthKeyOf, shiftMonth, todayKey } from '../lib/seasonCalendar'
+import { buildMonthGrid, groupEndedByDate, latestEndedMonth, monthKeyOf, shiftMonth, todayKey } from '../lib/seasonCalendar'
 import { useAuth } from '../lib/auth'
 import { useAuthGate } from '../lib/authGate'
 import Avatar from '../components/Avatar'
@@ -704,9 +704,10 @@ export default function SeasonPage() {
   // 建新赛季时对「当前进行中的赛季」的处理方式：'pause' | 'end' | null
   const resolveRef = useRef(null)
 
-  // 月历状态：当前翻到的月份（初始 = 本月）与翻月方向（决定横向滑入的方向）
+  // 月历状态：null = 跟随默认月（最近有结束记录的月份；一条结束记录都没有才停本月）。
+  // 用户翻月后写死具体月份，不因数据刷新被拽走；move 决定翻月滑入方向。
   const [today] = useState(() => todayKey())
-  const [monthKey, setMonthKey] = useState(() => monthKeyOf(todayKey()))
+  const [monthKey, setMonthKey] = useState(null)
   const [move, setMove] = useState(0)
 
   // seasonsRef 存同一份数据的最新值，给处理函数读。
@@ -731,7 +732,14 @@ export default function SeasonPage() {
 
   // 已结束赛季按结束日归档；月历格与「本月 N 个赛季结束」都从它读
   const endedByDate = useMemo(() => groupEndedByDate(seasons), [seasons])
-  const grid = useMemo(() => buildMonthGrid(monthKey, today), [monthKey, today])
+  // 默认停在最近有结束记录的月份（通常是本月；跨月空档期落在上一个有记录的月），
+  // 只有一条结束记录都没有才停在本月
+  const defaultMonth = useMemo(
+    () => latestEndedMonth(endedByDate) || monthKeyOf(today),
+    [endedByDate, today]
+  )
+  const shownMonth = monthKey || defaultMonth
+  const grid = useMemo(() => buildMonthGrid(shownMonth, today), [shownMonth, today])
   const monthEndCount = useMemo(() => {
     let n = 0
     for (const d of grid.days) if (d.inMonth) n += endedByDate.get(d.key)?.length || 0
@@ -749,7 +757,7 @@ export default function SeasonPage() {
 
   const goMonth = (delta) => {
     setMove(delta)
-    setMonthKey((k) => shiftMonth(k, delta))
+    setMonthKey(shiftMonth(shownMonth, delta))
   }
   const goThisMonth = () => {
     setMove(0)
@@ -947,7 +955,7 @@ export default function SeasonPage() {
           <>
             <MonthCalendar
               grid={grid}
-              monthKey={monthKey}
+              monthKey={shownMonth}
               todayMonth={monthKeyOf(today)}
               endedByDate={endedByDate}
               monthEndCount={monthEndCount}

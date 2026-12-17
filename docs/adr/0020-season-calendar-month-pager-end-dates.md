@@ -17,7 +17,11 @@
 1. **单月月历卡，‹ 月份 › 翻页**
    - 头部居中显示「YYYY 年 M 月」+「本月 N 个赛季结束 / 本月没有赛季结束」；两侧
      44×44 圆形翻月按钮（`aria-label` 上个月 / 下个月）。
-   - 初始停在本月；非本月时底部露出「回到本月」。
+   - 初始停在**最近有结束记录的月份**（`latestEndedMonth(endedByDate)`，即最晚一个结束日所在月；
+     一条结束记录都没有才停本月）。页面用 `monthKey = null` 表示「跟随默认」，
+     用户手动翻月后写死月份、不因数据刷新被拽走；从进行中→结束产生的新记录在
+     未手动翻月时会把默认月带到今天所在月。
+   - 显示月 ≠ 今天所在月时底部露出「回到本月」（跳今天）。
    - 月历固定 **6 行 × 7 列 = 42 格**（周一起头，首尾补相邻月份并置灰），翻月时卡片高度不跳。
    - 翻月只做 `transform / opacity` 的 14px 横向滑入，方向随翻页方向；`key={monthKey}`
      重挂载触发，reduced-motion 走全局降级。
@@ -40,7 +44,7 @@
 4. **模块收敛**（`react-app/src/lib/seasonCalendar.js`）
    - 删除区间 / 分道 / 选中态相关函数（`seasonRange`、`buildCalendar`、`defaultSelection`、
      `normalizeSelection` 等），只保留：`seasonStatus`、`ymd / todayKey / dateKeyOf /
-     monthKeyOf`、`shiftMonth`、`groupEndedByDate`、`buildMonthGrid`。
+     monthKeyOf`、`shiftMonth`、`groupEndedByDate`、`latestEndedMonth`、`buildMonthGrid`。
    - `lib/api.js` 对 `seasonStatus` 的 re-export 不变。
 
 ## 取舍

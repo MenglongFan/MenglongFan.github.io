@@ -40,6 +40,16 @@ export function shiftMonth(monthKey, delta) {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`
 }
 
+// 最近有结束记录的月份（'YYYY-MM'）：所有结束日里最晚一天所在月；没有记录返回 null。
+// 首页默认停在这个月（没有结束记录时才回退到本月），翻月由页面自己持有状态。
+export function latestEndedMonth(endedByDate) {
+  let max = null
+  for (const key of endedByDate.keys()) {
+    if (max === null || key > max) max = key
+  }
+  return max ? monthKeyOf(max) : null
+}
+
 // 已结束赛季按结束日归档：Map<'YYYY-MM-DD', season[]>；同日按结束时间晚的在前。
 export function groupEndedByDate(seasons) {
   const map = new Map()
