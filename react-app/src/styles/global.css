@@ -1371,45 +1371,227 @@ input{font-family:inherit;}
 @keyframes killRollOutDown{from{transform:translateY(0);opacity:1;}to{transform:translateY(100%);opacity:0;}}
 @keyframes killRollInDown{from{transform:translateY(-100%);opacity:0;}to{transform:translateY(0);opacity:1;}}
 
-/* ============ 花名册 ============ */
-.roster-item{
+/* ============ 花名册：卡片轮播 + 3D 翻面（ADR 0022）============
+   一屏一张：左右箭头换卡，点卡翻面。卡片高度固定，背面不内滚 —— 守 ADR 0009
+   （页面永不出现滚动条）。3d 变换只发生在 .roster-card，换卡的位移/淡入在
+   外层 .card-viewport（GSAP 写 transform/opacity），两层互不干扰。 */
+.roster-stage{padding-top:2px;}
+
+.roster-carousel{
   display:flex;align-items:center;gap:10px;
-  padding:10px 14px;
-  border:1px solid var(--border);border-radius:var(--radius);
-  margin-bottom:6px;
+}
+
+/* 换卡箭头：命中区 44×44（触控下限），视觉圆 40px；禁用时留位不塌宽 */
+.carousel-arrow{
+  flex:0 0 44px;width:44px;height:44px;
+  border-radius:50%;
+  border:1px solid var(--border);
   background:var(--glass);
   backdrop-filter:var(--glass-blur);
   -webkit-backdrop-filter:var(--glass-blur);
-  transition:all .2s;
+  color:var(--paper-dim);
+  display:flex;align-items:center;justify-content:center;
+  cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+  transition:color .2s,border-color .2s,background .2s,transform .15s;
 }
-.roster-item:hover{border-color:var(--border-bright);background:var(--glass-2);}
-.roster-avatar{
-  width:32px;height:32px;border-radius:50%;
-  overflow:hidden;
+.carousel-arrow:hover:not(:disabled){
+  color:var(--gold-bright);
+  border-color:rgba(233,200,124,0.45);
+  background:rgba(233,200,124,0.10);
+}
+.carousel-arrow:active:not(:disabled){transform:scale(.94);}
+.carousel-arrow:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+.carousel-arrow:disabled{opacity:.28;cursor:default;}
+
+/* 视口：perspective 建在父层，rotateY 的子层才有透视；
+   flex:1 让卡片吃掉箭头之外的全部宽度；min-width:0 防中国名字把 flex 撑破。 */
+.card-viewport{
+  flex:1;min-width:0;
+  perspective:1200px;
+  -webkit-perspective:1200px;
+}
+
+/* 卡片：固定高，正反两面绝对定位叠放。高度按视口收 —— 矮屏（≤700px）用
+   clamp 下限，保证背面四格统计 + 罚金 + 改名一行都放得下，不出现内滚。 */
+.roster-card{
+  position:relative;
+  width:100%;
+  height:clamp(300px, 46dvh, 340px);
+  transform-style:preserve-3d;
+  -webkit-transform-style:preserve-3d;
+  transition:transform .6s cubic-bezier(.22,1,.36,1);
+}
+.roster-card.is-flipped{transform:rotateY(180deg);}
+
+.card-face{
+  position:absolute;inset:0;
+  backface-visibility:hidden;
+  -webkit-backface-visibility:hidden;
   border:1px solid var(--border-bright);
-  flex-shrink:0;
+  border-radius:var(--radius-lg);
+  background:linear-gradient(160deg, rgba(30,28,36,0.94) 0%, rgba(14,13,19,0.97) 100%);
+  box-shadow:var(--shadow-lg), inset 0 1px 0 rgba(255,255,255,0.06);
+  overflow:hidden;
+  display:flex;flex-direction:column;
+}
+.card-front{
+  align-items:center;justify-content:center;
+  padding:22px 20px 18px;
+  cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+}
+.card-front:focus-visible{outline:2px solid var(--gold);outline-offset:-4px;}
+.card-front::after{
+  content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(180deg,rgba(233,200,124,0.05),transparent 42%);
+}
+.front-avatar-ring{
+  width:88px;height:88px;flex-shrink:0;
+  border-radius:50%;padding:3px;
+  background:conic-gradient(from 140deg,#F6E3B4,#E9C87C,#E24B36,#C9A44C,#F6E3B4);
+  box-shadow:0 0 34px rgba(233,200,124,0.28);
+  margin-bottom:16px;
+}
+.front-avatar{
+  width:100%;height:100%;border-radius:50%;
+  overflow:hidden;border:2px solid #100D14;
   background:var(--paper-ghost);
 }
-.roster-avatar img{width:100%;height:100%;object-fit:cover;}
-.roster-item input{
-  flex:1;min-width:0;background:transparent;border:none;color:var(--paper-bright);
-  font-size:14.5px;font-weight:600;font-family:var(--font-serif);
-  padding:4px 0;
-  transition:color .25s;
+.front-avatar img{width:100%;height:100%;object-fit:cover;display:block;}
+.front-avatar .avatar-placeholder{
+  width:100%;height:100%;display:flex;align-items:center;justify-content:center;
+  font-family:var(--font-display);font-size:32px;color:var(--gold);background:#100D14;
 }
-.roster-item input:focus{outline:none;color:var(--gold);}
-.roster-index{
-  flex-shrink:0;font-family:var(--font-label);
-  font-size:10px;letter-spacing:0.06em;color:var(--paper-mute);
+.front-name{
+  font-family:var(--font-display);font-size:26px;line-height:1.2;
+  color:var(--paper-bright);letter-spacing:.03em;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-.roster-del{
-  width:30px;height:30px;border-radius:10px;
-  border:1px solid var(--border);background:transparent;
-  color:var(--paper-mute);cursor:pointer;
-  display:flex;align-items:center;justify-content:center;
-  transition:all .2s;flex-shrink:0;
+.front-id{
+  margin-top:6px;
+  font-family:var(--font-label);font-size:11.5px;letter-spacing:.08em;color:var(--paper-mute);
 }
-.roster-del:hover{color:var(--vermilion);border-color:rgba(226,75,54,0.42);background:rgba(226,75,54,0.10);}
+.front-score{
+  display:flex;align-items:baseline;gap:8px;
+  margin-top:18px;
+}
+.front-score-num{
+  font-family:var(--font-display);font-size:48px;line-height:1;letter-spacing:-.03em;
+  color:var(--gold);text-shadow:0 0 30px rgba(233,200,124,0.35);
+}
+.front-score-unit{
+  font-family:var(--font-label);font-size:11px;letter-spacing:.14em;color:var(--paper-mute);
+}
+.front-hint{
+  position:absolute;bottom:14px;left:0;right:0;
+  text-align:center;font-family:var(--font-label);
+  font-size:10.5px;letter-spacing:.12em;color:var(--paper-mute);opacity:.8;
+}
+
+/* 背面：预旋转 180°，翻面后正对读者 */
+.card-back{
+  transform:rotateY(180deg);
+  padding:18px 20px 16px;
+}
+.back-hd{
+  display:flex;align-items:center;justify-content:space-between;
+  padding-bottom:10px;border-bottom:1px solid var(--hairline);
+  flex-shrink:0;
+}
+.back-title{
+  font-family:var(--font-display);font-size:17px;letter-spacing:.12em;color:var(--gold);
+}
+/* 返回：视觉小、命中 44（用 ::before 扩命中区，不改视觉尺寸） */
+.back-return{
+  position:relative;
+  border:1px solid var(--border);border-radius:999px;
+  background:transparent;color:var(--paper-mute);
+  font-family:var(--font-label);font-size:11px;letter-spacing:.08em;
+  padding:6px 12px;cursor:pointer;-webkit-tap-highlight-color:transparent;
+  transition:color .2s,border-color .2s,background .2s;
+}
+.back-return::before{content:'';position:absolute;left:-6px;right:-6px;top:-10px;bottom:-10px;}
+.back-return:hover{color:var(--gold-bright);border-color:rgba(233,200,124,.4);background:rgba(233,200,124,.08);}
+.back-return:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+
+.stat-grid{
+  display:grid;grid-template-columns:1fr 1fr;gap:8px;
+  margin-top:12px;flex:1;min-height:0;
+}
+.stat-cell{
+  display:flex;flex-direction:column;justify-content:center;
+  padding:9px 12px;
+  border:1px solid var(--border);border-radius:var(--radius-sm);
+  background:var(--paper-ghost);
+  min-width:0;
+}
+.stat-label{
+  font-family:var(--font-label);font-size:10px;letter-spacing:.12em;color:var(--paper-mute);
+  white-space:nowrap;
+}
+.stat-value{
+  margin-top:3px;
+  font-family:var(--font-display);font-size:23px;line-height:1.1;color:var(--paper-bright);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.stat-value.gold{color:var(--gold);}
+.stat-sub{
+  margin-top:2px;
+  font-family:var(--font-label);font-size:10px;color:var(--paper-mute);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.stat-cell.empty .stat-value{color:var(--paper-faint);}
+
+.back-fine{
+  display:flex;align-items:center;justify-content:space-between;
+  margin-top:10px;padding:10px 12px;
+  border:1px solid rgba(226,75,54,0.28);border-radius:var(--radius-sm);
+  background:rgba(226,75,54,0.07);
+  font-family:var(--font-label);font-size:12px;letter-spacing:.08em;color:var(--paper-dim);
+  flex-shrink:0;
+}
+.back-fine strong{
+  font-family:var(--font-display);font-size:18px;color:var(--vermilion);font-weight:400;
+}
+.back-foot{margin-top:10px;flex-shrink:0;}
+.back-rename{
+  width:100%;height:36px;
+  border:1px solid rgba(233,200,124,0.38);border-radius:var(--radius-sm);
+  background:rgba(233,200,124,0.08);color:var(--gold);
+  font-family:var(--font-serif);font-size:13px;letter-spacing:.1em;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+  transition:background .2s,border-color .2s,color .2s;
+}
+.back-rename:hover{background:rgba(233,200,124,0.16);color:var(--gold-bright);border-color:var(--gold);}
+.back-rename:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+.back-rename-input{
+  width:100%;height:36px;padding:0 12px;
+  border:1px solid var(--gold);border-radius:var(--radius-sm);
+  background:var(--paper-ghost);color:var(--paper-bright);
+  font-family:var(--font-serif);font-size:14px;font-weight:600;
+  outline:none;
+}
+
+.carousel-count{
+  text-align:center;margin-top:12px;
+  font-family:var(--font-label);font-size:11px;letter-spacing:.14em;color:var(--paper-mute);
+}
+
+@media(max-width:400px){
+  .roster-carousel{gap:6px;}
+  .carousel-arrow{flex-basis:40px;width:40px;height:40px;}
+  .front-avatar-ring{width:76px;height:76px;margin-bottom:12px;}
+  .front-name{font-size:23px;}
+  .front-score-num{font-size:42px;}
+  .card-back{padding:14px 14px 12px;}
+  .stat-grid{gap:6px;}
+  .stat-cell{padding:7px 10px;}
+  .stat-value{font-size:20px;}
+}
+@media(prefers-reduced-motion:reduce){
+  .roster-card{transition:none;}
+}
 
 /* 新增玩家：独立玻璃块 */
 .addbox{
