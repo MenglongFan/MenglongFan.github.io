@@ -25,18 +25,17 @@ function deriveStats(players, seasons, standingsBySeason, contributions) {
       const row = rows.find((r) => r.id === p.id)
       if (!row) continue
 
+      // 背面战绩全部只按「7 人场」统计：总局数/存活率/总积分/极值/冠军次数，
+      // 人数不同的赛季局数与积分结构不可比。判定依据赛季名的人数标记
+      // （如「7 人赛季六番战」），去空格后匹配。
+      // 历史罚金是唯一全赛季口径 —— 真实支出，不挑赛季。
+      if (s.status !== 'ended') continue
+      if (!s.name.replace(/\s+/g, '').includes('7人')) continue
+
       seasonsPlayed += 1
       totalMatches += row.match_count || 0
-      totalScore += row.total_score || 0
       survivalCount += row.survival_count || 0
-
-      // 极值与冠军次数只认已结束赛季：进行中/暂存的名次还没定稿。
-      // 其余统计（总局数/总积分/存活率）仍算全赛季。
-      if (s.status !== 'ended') continue
-      // 最高/最低积分与冠军次数都只在「7 人赛季」之间统计：人数不同的赛季
-      // 局数与积分结构不可比。判定依据赛季名的人数标记（如「7 人赛季六番战」），
-      // 去空格后匹配。
-      if (!s.name.replace(/\s+/g, '').includes('7人')) continue
+      totalScore += row.total_score || 0
       // 冠军口径与积分榜 hero 卡一致：排序后的 standings[0]（同分按存活次数、id 决胜）。
       // 不用 rank===1 —— 那样并列第一会被重复计次。
       if (rows[0] && rows[0].id === p.id) championships += 1
@@ -178,7 +177,6 @@ export default function RosterPage() {
                         <Avatar url={p.avatar_url} name={p.name} className="front-avatar" />
                       </div>
                       <div className="front-name">{p.name}</div>
-                      <div className="front-id">参赛 {st.seasonsPlayed} 季</div>
                       <div className="front-score">
                         <span className="front-score-num">{st.totalScore}</span>
                         <span className="front-score-unit">总积分</span>
