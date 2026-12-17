@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useLayoutEffect, useCallback } from 'react'
 import { api, getDefaultSeasonName, seasonStatus, SEASON_STATUS_TEXT } from '../lib/api'
-import { buildCalendar, buildMonthGrid, normalizeSelection, todayKey } from '../lib/seasonCalendar'
+import { buildMonthGrid, groupEndedByDate, monthKeyOf, shiftMonth, todayKey } from '../lib/seasonCalendar'
 import { useAuth } from '../lib/auth'
 import { useAuthGate } from '../lib/authGate'
 import Avatar from '../components/Avatar'
@@ -495,148 +495,145 @@ function SeasonDetail({ season, standings }) {
   )
 }
 
-// ============ 赛季日历（月历布局） ============
+// ============ 赛季日历（按月翻页） ============
 //
-// 原先是一叠行：每行只有日期字符串，赛季跨了几天、前后是否衔接、哪个月空闲
-// 都看不出来。改成月历格后：格子里是「日」，赛季是横铺在日期上的条，跨周/
-// 跨月自动接续，同一天交接的两个赛季自然分到相邻两道。
+// 日历只做一件事：把「赛季结束日」落到月历上。点标「终」的日期，直接打开该赛季的
+// 详细结果（单人总榜 + 逐局战绩，复用 SeasonDetail 弹窗）。进行中 / 已暂存没有结束日，
+// 不占日历，统一放在下方「未结束赛季」区操作（暂存 / 恢复 / 结束）。
 //
-// 所有月份纵向平铺（最新月在上，进行中的赛季首屏可见），不设月份切换。
-// 交互：月历负责「看和选」，选中的赛季在**吸顶**操作卡里给暂存/恢复/结束/查看 ——
-// 卡在页面顶部，翻到下面几个月点任意一条都立刻看得到反馈，按钮也不用塞进格子里。
+// 月历固定 6 行（42 格）：翻月时卡片高度不跳、箭头不位移；翻月只做 transform/opacity 的横向滑入。
 
 const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日']
 
-// 月历里的一条赛季段 = 某赛季落在某一周里的部分（跨周拆成多段）。
-function SeasonBar({ seg, selected, onSelect }) {
-  const s = seg.season
-  const st = seasonStatus(s)
-  const r = seg.range
-  const when = r.start === r.end ? r.start : `${r.start} → ${r.end}`
-  const label = `${s.name}，${when}，${s.match_count}局，${SEASON_STATUS_TEXT[st]}`
-  const cls = [
-    'cal-bar', `st-${st}`,
-    selected ? 'is-sel' : '',
-    seg.cutL ? 'cut-l' : '',
-    seg.cutR ? 'cut-r' : '',
-    // 不到 3 列宽放不下「名字 + 局数」：只留居中的局数，名字交给 title / 下方操作卡
-    seg.len < 3 ? 'is-num' : '',
-  ].filter(Boolean).join(' ')
+function Chevron({ dir }) {
   return (
-    <button
-      type="button"
-      className={cls}
-      style={{ gridColumn: `${seg.startCol + 1} / span ${seg.len}`, gridRow: seg.lane + 1 }}
-      aria-pressed={selected}
-      aria-label={label}
-      title={label}
-      onClick={() => onSelect(s.id)}
-    >
-      {/* 「N局」恒在；短条（.is-num）藏掉名字只留局数，避免挤出「7 …」这种碎屑 */}
-      <span className="cal-bar-name">{s.name}</span>
-      <span className="cal-bar-n">{s.match_count}局</span>
-    </button>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {dir === 'prev' ? <path d="M15 5l-7 7 7 7" /> : <path d="M9 5l7 7-7 7" />}
+    </svg>
   )
 }
 
-// 单个月份的月历卡：标题 + 星期行 + 每周（日期行 + 赛季条道）
-function MonthCard({ grid, selId, onSelect }) {
+// 月历卡：‹ 月份 › + 周一起头的 6×7 日期格；有赛季结束的日期落一枚金色「终」印
+function MonthCalendar({
+  grid, monthKey, todayMonth, endedByDate, monthEndCount, move, onMonth, onToday, onOpenDay,
+}) {
+  const offThisMonth = monthKey !== todayMonth
   return (
-    <section className="cal-card" aria-label={`${grid.year} 年 ${grid.month} 月`}>
-      <div className="cal-hd">
-        <div className="cal-title">{grid.year} 年 {grid.month} 月</div>
-        <div className="cal-sum">{grid.count} 个赛季</div>
-      </div>
-      <div className="cal-wd" aria-hidden="true">
-        {WEEKDAY_LABELS.map((w, i) => (
-          <span key={w} className={i >= 5 ? 'wk' : undefined}>{w}</span>
-        ))}
-      </div>
-      <div className="cal-weeks">
-        {grid.weeks.map((week) => (
-          <div className="cal-week" key={week.key}>
-            <div className="cal-days">
-              {week.days.map((d) => (
-                <div
-                  key={d.key}
-                  className={`cal-day${d.inMonth ? '' : ' out'}${d.isToday ? ' today' : ''}`}
-                >
-                  <span className="cal-day-n">{d.day}</span>
-                </div>
-              ))}
-            </div>
-            {week.lanes > 0 && (
-              <div
-                className="cal-lanes"
-                style={{ gridTemplateRows: `repeat(${week.lanes}, var(--cal-bar-h))` }}
-              >
-                {week.segs.map((sg) => (
-                  <SeasonBar
-                    key={sg.season.id}
-                    seg={sg}
-                    selected={sg.season.id === selId}
-                    onSelect={onSelect}
-                  />
-                ))}
-              </div>
-            )}
+    <div className="cal-card">
+      <div className="cal-top">
+        <button type="button" className="cal-nav" onClick={() => onMonth(-1)} aria-label="上个月">
+          <Chevron dir="prev" />
+        </button>
+        <div className="cal-head" aria-live="polite">
+          <div className="cal-month">{grid.year} 年 {grid.month} 月</div>
+          <div className="cal-month-sub">
+            {monthEndCount > 0 ? `本月 ${monthEndCount} 个赛季结束` : '本月没有赛季结束'}
           </div>
-        ))}
+        </div>
+        <button type="button" className="cal-nav" onClick={() => onMonth(1)} aria-label="下个月">
+          <Chevron dir="next" />
+        </button>
       </div>
-    </section>
-  )
-}
 
-// 全月纵向平铺（最新月在上），图例只放一份在所有月份之后
-function SeasonCalendar({ grids, selId, onSelect }) {
-  return (
-    <div className="season-cal" role="group" aria-label="赛季月历">
-      {grids.map((grid) => (
-        <MonthCard key={grid.key} grid={grid} selId={selId} onSelect={onSelect} />
-      ))}
-      <div className="cal-legend">
-        <span><i className="cal-dot active" />进行中</span>
-        <span><i className="cal-dot paused" />已暂存</span>
-        <span><i className="cal-dot ended" />已结束</span>
+      <div className="cal-wd" aria-hidden="true">
+        {WEEKDAY_LABELS.map((w) => <span key={w}>{w}</span>)}
+      </div>
+
+      {/* key + 方向类：每次翻月重放一次横向滑入，只动 transform / opacity */}
+      <div
+        className={`cal-grid${move === -1 ? ' from-left' : move === 1 ? ' from-right' : ''}`}
+        key={monthKey}
+      >
+        {grid.days.map((d) => {
+          const ends = d.inMonth ? endedByDate.get(d.key) : null
+          const has = ends && ends.length > 0
+          const cls = `cal-cell${d.inMonth ? '' : ' out'}${d.isToday ? ' today' : ''}${has ? ' has-end' : ''}`
+          if (!has) {
+            return (
+              <div key={d.key} className={cls}>
+                <span className="cal-dnum">{d.day}</span>
+              </div>
+            )
+          }
+          const names = ends.map((e) => e.name).join('、')
+          return (
+            <button
+              key={d.key}
+              type="button"
+              className={cls}
+              onClick={() => onOpenDay(ends, d.key)}
+              aria-label={`${d.key}，赛季 ${names} 结束，查看详细结果`}
+            >
+              <span className="cal-dnum">{d.day}</span>
+              <span className="cal-end" aria-hidden="true">终{ends.length > 1 ? ends.length : ''}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="cal-foot">
+        <span className="cal-hint">
+          <span className="cal-end cal-end-inline" aria-hidden="true">终</span>为赛季结束日，点开查看战绩
+        </span>
+        {offThisMonth && (
+          <button type="button" className="cal-back" onClick={onToday}>回到本月</button>
+        )}
       </div>
     </div>
   )
 }
 
-// 选中赛季的操作卡：日历里点哪条，这里就显示哪条，按钮与原先列表行完全同义。
-function SeasonFocus({ season, range, onPause, onResume, onEnd, onView }) {
-  const st = seasonStatus(season)
-  let meta = ''
-  if (range) {
-    if (st === 'ended') {
-      meta = range.start === range.end ? range.start : `${range.start} → ${range.end}`
-    } else if (st === 'active') {
-      meta = range.start === range.end ? `${range.start} 起` : `${range.start} 起 · 仍在进行`
-    } else {
-      // 暂存没有结束日期：后端只存了 started_at，不替它编一个结束日
-      meta = `${range.start} 起 · 无结束日期`
-    }
-  }
+// 未结束赛季（进行中 + 已暂存）：日历上没有它们的结束日，操作收在这块。
+// 版式沿用榜单「一块板 + 发丝线」，按钮与旧列表行同义。
+function SeasonOps({ seasons, onPause, onResume, onEnd }) {
+  if (!seasons.length) return null
   return (
-    <div className={`season-focus ${st}`}>
-      <div className="sf-hd">
-        <span className={`sf-status ${st}`}><i />{SEASON_STATUS_TEXT[st]}</span>
-        <span className="sf-matches"><b>{season.match_count}</b>局</span>
+    <div className="season-ops">
+      <div className="ops-hd">
+        <h3>未结束赛季</h3>
+        <span>{seasons.length} 个</span>
       </div>
-      <div className="sf-name">{season.name}</div>
-      <div className="sf-range">{meta}</div>
-      <div className="sf-actions">
-        {st === 'active' && (
-          <button type="button" className="sf-btn quiet" onClick={() => onPause(season.id)}>暂存</button>
-        )}
-        {st === 'paused' && (
-          <button type="button" className="sf-btn gold" onClick={() => onResume(season.id)}>恢复</button>
-        )}
-        {st === 'ended' ? (
-          <button type="button" className="sf-btn gold" onClick={() => onView(season.id)}>查看</button>
-        ) : (
-          <button type="button" className="sf-btn" onClick={() => onEnd(season.id)}>结束</button>
-        )}
+      <div className="ops-board">
+        {seasons.map((s) => {
+          const st = seasonStatus(s)
+          const started = s.started_at ? s.started_at.slice(0, 10) : ''
+          return (
+            <div className={`op-row ${st}`} key={s.id}>
+              <div className="op-main">
+                <div className="op-name">{s.name}</div>
+                <div className="op-meta">
+                  <span className={`op-state ${st}`}><i />{SEASON_STATUS_TEXT[st]}</span>
+                  {started && <span>{started} 起</span>}
+                  <span>{s.match_count} 局</span>
+                </div>
+              </div>
+              <div className="op-actions">
+                {st === 'active' ? (
+                  <button
+                    type="button"
+                    className="op-btn quiet"
+                    onClick={() => onPause(s.id)}
+                    aria-label={`暂存「${s.name}」`}
+                  >暂存</button>
+                ) : (
+                  <button
+                    type="button"
+                    className="op-btn gold"
+                    onClick={() => onResume(s.id)}
+                    aria-label={`恢复「${s.name}」`}
+                  >恢复</button>
+                )}
+                <button
+                  type="button"
+                  className="op-btn"
+                  onClick={() => onEnd(s.id)}
+                  aria-label={`结束「${s.name}」`}
+                >结束</button>
+              </div>
+            </div>
+          )
+        })}
       </div>
     </div>
   )
@@ -707,11 +704,10 @@ export default function SeasonPage() {
   // 建新赛季时对「当前进行中的赛季」的处理方式：'pause' | 'end' | null
   const resolveRef = useRef(null)
 
-  // 当前选中的赛季。null 表示还没选过，渲染时由 normalizeSelection
-  // 落默认值（进行中优先；没有就最新月份里排第一的）。
-  const [selectedId, setSelectedId] = useState(null)
-  // 「今天」在挂载时取一次：用于「今日」圈与进行中赛季的右端
+  // 月历状态：当前翻到的月份（初始 = 本月）与翻月方向（决定横向滑入的方向）
   const [today] = useState(() => todayKey())
+  const [monthKey, setMonthKey] = useState(() => monthKeyOf(todayKey()))
+  const [move, setMove] = useState(0)
 
   // seasonsRef 存同一份数据的最新值，给处理函数读。
   // 处理函数（resumeSeason / endSeason / openCreate）**不能读 state 里的 seasons**：
@@ -733,19 +729,32 @@ export default function SeasonPage() {
   }
   useEffect(() => { load() }, [])
 
-  // 派生日历模型：月份分组、每月赛季排序、默认选中。数据一变就跟着重算。
-  const calendar = useMemo(() => buildCalendar(seasons, today), [seasons, today])
-  const selId = useMemo(() => normalizeSelection(selectedId, calendar), [selectedId, calendar])
-  // 全月纵向平铺，最新月在上：进行中的赛季通常在顶部首屏就能看到，不用翻到底
-  const grids = useMemo(
-    () => calendar.months.slice().reverse().map((m) => buildMonthGrid(calendar, m.key, today)),
-    [calendar, today]
-  )
-  const focus = selId != null ? calendar.seasonById.get(selId) : null
-  const focusRange = selId != null ? calendar.rangeById.get(selId) : null
+  // 已结束赛季按结束日归档；月历格与「本月 N 个赛季结束」都从它读
+  const endedByDate = useMemo(() => groupEndedByDate(seasons), [seasons])
+  const grid = useMemo(() => buildMonthGrid(monthKey, today), [monthKey, today])
+  const monthEndCount = useMemo(() => {
+    let n = 0
+    for (const d of grid.days) if (d.inMonth) n += endedByDate.get(d.key)?.length || 0
+    return n
+  }, [grid, endedByDate])
 
-  // 点月历里的赛季条：换选中项，顶部吸顶操作卡跟着换
-  const selectSeason = (id) => setSelectedId(id)
+  // 未结束赛季（进行中在前）：日历不承载它们，单独列在下面操作
+  const openSeasons = useMemo(
+    () => seasons.filter((s) => {
+      const st = seasonStatus(s)
+      return st === 'active' || st === 'paused'
+    }),
+    [seasons]
+  )
+
+  const goMonth = (delta) => {
+    setMove(delta)
+    setMonthKey((k) => shiftMonth(k, delta))
+  }
+  const goThisMonth = () => {
+    setMove(0)
+    setMonthKey(monthKeyOf(today))
+  }
 
   // 结束罚金弹窗里的「查看奖池」需要路由跳转
   const navigatePrize = () => { window.location.hash = '#/prize' }
@@ -785,8 +794,6 @@ export default function SeasonPage() {
       if (resolveRef.current) body.resolve_active = resolveRef.current
       const result = await api('/api/season', { method: 'POST', auth: true, body: JSON.stringify(body) })
       await load()
-      // 新建后复位选中：normalizeSelection 会默认选中新的进行中赛季
-      setSelectedId(null)
 
       if (result.resolved_active && result.resolved_active.action === 'end') {
         // 旧赛季被结算了 —— 钱进奖池了，得给单子（并替换当前的新建弹窗）
@@ -828,6 +835,27 @@ export default function SeasonPage() {
     } catch (e) {
       showToast(e.message, 'error')
     }
+  }
+
+  // 点月历上的结束日：一天只结束了一个赛季就直接开它的详情；同一天结束多个
+  // 赛季（比如先后结束两个暂存赛季）先给一张选择单。
+  const openEnded = (list, dayKey) => {
+    if (list.length === 1) { viewSeason(list[0].id); return }
+    setModalContent(`${dayKey} 结束的赛季`,
+      <div className="end-pick">
+        {list.map((s) => (
+          <button key={s.id} type="button" className="end-pick-row" onClick={() => viewSeason(s.id)}>
+            <span className="ep-main">
+              <span className="ep-name">{s.name}</span>
+              <span className="ep-meta">
+                {s.started_at ? s.started_at.slice(0, 10) : '—'} 起 · {s.match_count} 局
+              </span>
+            </span>
+            <span className="ep-go">查看</span>
+          </button>
+        ))}
+      </div>,
+      <button className="btn btn-ghost" onClick={closeModal}>关闭</button>)
   }
 
   // 暂存：保留战绩、不结算罚金、可恢复。是这一组操作里唯一可逆的，
@@ -917,20 +945,23 @@ export default function SeasonPage() {
           </div>
         ) : (
           <>
-            {/* 操作卡在前且吸顶：平铺后的月历很长，点任意月份里的条都看得到反馈 */}
-            {focus && (
-              <SeasonFocus
-                season={focus}
-                range={focusRange}
-                onPause={pauseSeason}
-                onResume={resumeSeason}
-                onEnd={endSeason}
-                onView={viewSeason}
-              />
-            )}
-            {grids.length > 0 && (
-              <SeasonCalendar grids={grids} selId={selId} onSelect={selectSeason} />
-            )}
+            <MonthCalendar
+              grid={grid}
+              monthKey={monthKey}
+              todayMonth={monthKeyOf(today)}
+              endedByDate={endedByDate}
+              monthEndCount={monthEndCount}
+              move={move}
+              onMonth={goMonth}
+              onToday={goThisMonth}
+              onOpenDay={openEnded}
+            />
+            <SeasonOps
+              seasons={openSeasons}
+              onPause={pauseSeason}
+              onResume={resumeSeason}
+              onEnd={endSeason}
+            />
           </>
         )}
 

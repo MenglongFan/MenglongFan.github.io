@@ -84,9 +84,9 @@ html,body{
   /* iOS 地址栏收放时 100vh 会跳，dvh 不会 */
   min-height:100vh;
   min-height:100dvh;
-  /* 防横向溢出。必须用 clip 而不是 hidden：hidden 会把 body 变成滚动容器，
-     .season-focus 的 position:sticky 就会失效（吸顶卡滚走）；
-     clip 只裁切、不建滚动容器。旧浏览器不吃 clip 时回落 hidden。 */
+  /* 防横向溢出。用 clip 而不是 hidden：hidden 会把 body 变成滚动容器
+     （position:sticky 后代失效、滚动链改变）；clip 只裁切、不建滚动容器。
+     旧浏览器不吃 clip 时回落 hidden。 */
   overflow-x:hidden;
   overflow-x:clip;
   font-synthesis-weight:none;
@@ -1269,244 +1269,231 @@ input{font-family:inherit;}
 .addbox-input:focus{border-bottom-color:var(--gold);}
 .addbox-input::placeholder{color:var(--paper-mute);font-weight:400;}
 
-/* ============ 赛季日历（月历布局） ============
-   赛季从「一叠行」改成月历格：日期铺在 7 列里，赛季是横跨其上的一条条。
-   跨周 / 跨月自动切成多段平口相接，同一天交接的两个赛季落到相邻两道。
-   全月纵向平铺（最新月在上），不设月份切换；交互分两层：月历负责「看和选」，
-   选中的赛季在吸顶的 .season-focus 里操作，按钮不必挤进 20px 高的格子里。 */
-.season-cal{--cal-bar-h:22px;}
-
-/* 月历卡：一卡一月，最新月在最上 */
+/* ============ 赛季日历（按月翻页） ============
+   一屏一月：头部 ‹ 月份 › 翻页，下面 6×7 日期格。
+   日历只标「赛季结束日」—— 当天格子里落一枚金色「终」小印，点它直接看该赛季
+   详细结果；进行中 / 已暂存不占日历，收在下方「未结束赛季」板里操作。
+   固定 6 行高度（42 格），翻月只做 transform / opacity 的横向滑入，高度不跳。 */
 .cal-card{
-  position:relative;
-  padding:15px 13px 11px;
+  padding:14px 13px 12px;
   border:1px solid var(--border);
   border-radius:var(--radius-lg);
   background:var(--glass);
   backdrop-filter:var(--glass-blur);
   -webkit-backdrop-filter:var(--glass-blur);
-  overflow:hidden;
 }
-.cal-card + .cal-card{margin-top:10px;}
-.cal-hd{
-  display:flex;align-items:baseline;justify-content:space-between;
-  gap:10px;padding:0 5px 9px;
+
+/* 头部：左右 44×44 翻月按钮，中间月份标题 + 本月结束数 */
+.cal-top{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:8px;padding:0 2px 10px;
 }
-.cal-title{
+.cal-nav{
+  width:44px;height:44px;flex:0 0 44px;
+  display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid transparent;border-radius:50%;
+  background:transparent;color:var(--paper-dim);
+  cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+  transition:background .2s,border-color .2s,color .2s,transform .15s;
+}
+.cal-nav:hover{background:var(--glass-2);border-color:var(--border);color:var(--gold-bright);}
+.cal-nav:active{transform:scale(0.94);}
+.cal-nav:focus-visible{outline:2px solid var(--gold);outline-offset:1px;}
+.cal-head{flex:1;min-width:0;text-align:center;}
+.cal-month{
   font-family:var(--font-display);
-  font-size:20px;line-height:1.1;letter-spacing:0.04em;
-  background-image:linear-gradient(125deg,#FCF8EF 20%,#F6E3B4 70%,#E9C87C 100%);
+  font-size:21px;line-height:1.2;letter-spacing:0.05em;white-space:nowrap;
+  background-image:linear-gradient(125deg,#FCF8EF 15%,#F6E3B4 60%,#E9C87C 100%);
   -webkit-background-clip:text;background-clip:text;
   color:transparent;-webkit-text-fill-color:transparent;
 }
-.cal-sum{
-  font-family:var(--font-label);font-size:11px;letter-spacing:0.07em;
-  color:var(--paper-mute);white-space:nowrap;
+.cal-month-sub{
+  margin-top:4px;
+  font-family:var(--font-label);font-size:10.5px;letter-spacing:0.07em;
+  color:var(--paper-mute);
 }
 .cal-wd{
   display:grid;grid-template-columns:repeat(7,1fr);
-  padding:0 0 2px;
-  font-family:var(--font-label);font-size:10px;letter-spacing:0.05em;
+  padding:0 0 4px;
+  border-top:1px solid var(--hairline);
+  font-family:var(--font-label);font-size:10px;letter-spacing:0.06em;
   color:var(--paper-mute);text-align:center;
 }
-.cal-wd span{height:20px;line-height:20px;}
-.cal-wd .wk{color:rgba(246,241,230,0.34);}
+.cal-wd span{height:26px;line-height:26px;}
 
-.cal-week{padding:3px 0 4px;}
-.cal-week + .cal-week{border-top:1px solid var(--hairline);}
-.cal-days{display:grid;grid-template-columns:repeat(7,1fr);}
-.cal-day{height:24px;display:flex;align-items:center;justify-content:center;}
-.cal-day-n{
-  font-family:var(--font-label);font-size:11.5px;line-height:1;
-  color:var(--paper-dim);letter-spacing:0.02em;
-}
-.cal-day.out .cal-day-n{color:rgba(246,241,230,0.22);}
-/* 今日：金色圆底 + 微微外发光。只圈日期数字，不占格、不影响赛季条位置 */
-.cal-day.today .cal-day-n{
-  display:flex;align-items:center;justify-content:center;
-  width:21px;height:21px;border-radius:50%;
-  background:var(--gold);color:#1B1206;
-  font-family:var(--font-display);font-weight:400;
-  box-shadow:0 0 12px rgba(233,200,124,0.45);
-}
-
-/* 每周的赛季条：7 列栅格，行数 = 该周最多同时并行的赛季数 */
-.cal-lanes{
+/* 日期格：固定 6 行 × 7 列、每格 52px。上 28px 圆槽放日号，下 15px 放「终」印；
+   不带「终」的格子只留空位，日号在所有格里同高对齐。 */
+.cal-grid{
   display:grid;grid-template-columns:repeat(7,1fr);
-  column-gap:3px;row-gap:3px;
-  padding-top:2px;
+  grid-auto-rows:52px;
 }
-.cal-bar{
+.cal-grid.from-right{animation:calFromRight .24s cubic-bezier(.22,1,.36,1) both;}
+.cal-grid.from-left{animation:calFromLeft .24s cubic-bezier(.22,1,.36,1) both;}
+@keyframes calFromRight{from{opacity:0;transform:translateX(14px);}to{opacity:1;transform:none;}}
+@keyframes calFromLeft{from{opacity:0;transform:translateX(-14px);}to{opacity:1;transform:none;}}
+
+.cal-cell{
   appearance:none;-webkit-appearance:none;
-  margin:0;padding:0 6px;width:100%;min-width:0;
-  height:var(--cal-bar-h);
-  display:flex;align-items:center;gap:5px;
-  border:1px solid var(--border);border-radius:7px;
-  background:rgba(255,255,255,0.055);
-  color:var(--paper-dim);
-  font-family:var(--font-serif);font-size:11px;line-height:1;
-  text-align:left;cursor:pointer;overflow:hidden;
-  transition:background .2s,border-color .2s,color .2s,box-shadow .2s,filter .2s;
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
+  gap:3px;padding:5px 0 0;margin:0;
+  border:none;border-radius:12px;
+  background:transparent;color:inherit;font:inherit;
+  position:relative;
+  -webkit-tap-highlight-color:transparent;
 }
-/* 续接端（跨周 / 跨月 / 仍在进行）画平口，只有真实起止日收圆角 */
-.cal-bar.cut-l{border-top-left-radius:2px;border-bottom-left-radius:2px;}
-.cal-bar.cut-r{border-top-right-radius:2px;border-bottom-right-radius:2px;}
-/* 1–2 列宽的短条：塞不下「名字 + 局数」，只留居中的局数，避免挤出「7 …」这种碎屑 */
-.cal-bar.is-num{justify-content:center;gap:0;padding:0 2px;}
-.cal-bar.is-num .cal-bar-name{display:none;}
-.cal-bar-name{
-  flex:1 1 auto;min-width:0;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+.cal-dnum{
+  width:28px;height:28px;flex:0 0 28px;
+  display:flex;align-items:center;justify-content:center;
+  border-radius:50%;
+  font-family:var(--font-serif);font-size:13px;font-weight:500;line-height:1;
   letter-spacing:0.01em;
+  color:var(--paper-dim);
+  transition:background .2s,color .2s,border-color .2s;
 }
-.cal-bar-n{
-  flex:0 0 auto;
-  font-family:var(--font-display);font-size:10.5px;letter-spacing:0.02em;
-  color:var(--gold-deep);
+.cal-cell.out .cal-dnum{color:rgba(246,241,230,0.20);}
+/* 赛季结束日：整格是按钮（≥44px 高），悬停/按下给反馈；语义由「终」字承载，不只靠颜色 */
+.cal-cell.has-end{cursor:pointer;}
+.cal-cell.has-end .cal-dnum{color:var(--paper-bright);}
+.cal-cell.has-end:hover{background:rgba(233,200,124,0.08);}
+.cal-cell.has-end:hover .cal-end{filter:brightness(1.08);}
+.cal-cell.has-end:active{background:rgba(233,200,124,0.14);}
+.cal-cell.has-end:focus-visible{outline:2px solid var(--gold);outline-offset:-2px;}
+/* 今天：描金细环（不填实），与「终」印的金色实底区分开；写在 has-end 之后，
+   今天同时是结束日时仍是金色日号 */
+.cal-cell.today .cal-dnum{
+  border:1px solid rgba(233,200,124,0.72);
+  background:rgba(233,200,124,0.10);
+  color:var(--gold-bright);font-weight:600;
 }
-.cal-bar.st-ended:hover{
-  background:rgba(255,255,255,0.10);
-  border-color:var(--border-bright);
-  color:var(--paper-bright);
+
+.cal-end{
+  display:inline-flex;align-items:center;justify-content:center;
+  height:15px;min-width:18px;padding:0 5px;
+  border-radius:5px;
+  background:linear-gradient(115deg,var(--gold-bright) 0%,var(--gold) 55%,var(--gold-deep) 100%);
+  color:#211604;
+  font-family:var(--font-label);font-size:9.5px;font-weight:700;line-height:1;
+  letter-spacing:0.02em;
+  box-shadow:0 2px 8px -3px rgba(233,200,124,0.55);
+  transition:filter .2s;
 }
-/* 进行中：整条鎏金渐变 + 深色字，是月历里唯一的实心件 */
-.cal-bar.st-active{
-  background:linear-gradient(115deg,var(--gold-bright) 0%,var(--gold) 50%,var(--gold-deep) 100%);
-  border-color:rgba(255,238,196,0.7);
-  color:#231704;font-weight:600;
-  box-shadow:0 3px 14px -5px rgba(233,200,124,0.65);
+.cal-end-inline{height:15px;min-width:16px;margin-right:4px;vertical-align:-3px;}
+
+/* 底部说明 + 非本月时的「回到本月」 */
+.cal-foot{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  gap:6px 10px;
+  margin-top:6px;padding:10px 4px 0;
+  border-top:1px solid var(--hairline);
 }
-.cal-bar.st-active .cal-bar-n{color:#231704;font-weight:600;}
-.cal-bar.st-active:hover{filter:brightness(1.05);}
-/* 已暂存：虚线框 + 透明底，和「进行中」「已结束」一眼可分 */
-.cal-bar.st-paused{
-  background:rgba(255,255,255,0.025);
-  border:1px dashed rgba(246,241,230,0.36);
+.cal-hint{
+  font-family:var(--font-label);font-size:10px;line-height:1.5;letter-spacing:0.05em;
   color:var(--paper-mute);
 }
-.cal-bar.st-paused .cal-bar-n{color:var(--paper-mute);}
-.cal-bar.st-paused:hover{border-color:rgba(246,241,230,0.55);color:var(--paper-dim);}
+.cal-back{
+  flex:0 0 auto;height:30px;padding:0 12px;
+  border:1px solid rgba(233,200,124,0.4);border-radius:999px;
+  background:transparent;color:var(--gold);
+  font-family:var(--font-serif);font-size:11.5px;font-weight:600;letter-spacing:0.04em;
+  cursor:pointer;
+  transition:background .2s,color .2s,border-color .2s;
+}
+.cal-back:hover{background:rgba(233,200,124,0.14);color:var(--gold-bright);border-color:var(--gold);}
+.cal-back:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
 
-/* 选中态：只加亮边 / 底色，不改尺寸 —— 日历格不能因点选而重排 */
-.cal-bar.is-sel{position:relative;z-index:1;}
-.cal-bar.st-ended.is-sel{
-  background:rgba(233,200,124,0.14);
-  border-color:rgba(233,200,124,0.78);
-  color:var(--paper-bright);
-  box-shadow:0 0 0 1px rgba(233,200,124,0.35),0 4px 14px -6px rgba(233,200,124,0.5);
+/* ============ 未结束赛季（进行中 / 已暂存） ============ */
+.season-ops{margin-top:18px;}
+.ops-hd{
+  display:flex;align-items:baseline;justify-content:space-between;
+  gap:10px;padding:0 3px 9px;
 }
-.cal-bar.st-ended.is-sel .cal-bar-n{color:var(--gold);}
-.cal-bar.st-active.is-sel{
-  box-shadow:0 0 0 2px rgba(252,248,239,0.82),0 4px 18px -4px rgba(233,200,124,0.75);
+.ops-hd h3{
+  font-family:var(--font-display);font-weight:400;
+  font-size:17px;letter-spacing:0.06em;color:var(--paper-bright);
 }
-.cal-bar.st-paused.is-sel{
-  border-color:rgba(246,241,230,0.72);
-  color:var(--paper-bright);
-  box-shadow:0 0 0 1px rgba(246,241,230,0.22);
+.ops-hd span{
+  font-family:var(--font-label);font-size:11px;letter-spacing:0.07em;color:var(--paper-mute);
 }
-.cal-bar:focus-visible{outline:2px solid var(--gold-bright);outline-offset:1px;}
-
-/* 图例：全月平铺后只放一份，压在所有月份卡之后 */
-.cal-legend{
-  display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;
-  margin-top:2px;padding:10px 4px 0;
-  font-family:var(--font-label);font-size:10px;letter-spacing:0.06em;
+.ops-board{
+  border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--glass);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
+  overflow:hidden;
+}
+.op-row{
+  display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;
+  padding:12px 14px;
+}
+.op-row + .op-row{border-top:1px solid var(--hairline);}
+.op-row.active{background:rgba(233,200,124,0.05);}
+.op-main{flex:1 1 130px;min-width:0;}
+.op-name{
+  font-family:var(--font-serif);font-size:15px;font-weight:600;line-height:1.35;
+  color:var(--paper-bright);overflow-wrap:anywhere;
+}
+.op-meta{
+  display:flex;flex-wrap:wrap;align-items:center;gap:3px 9px;
+  margin-top:4px;
+  font-family:var(--font-label);font-size:11px;letter-spacing:0.04em;
   color:var(--paper-mute);
 }
-.cal-legend span{display:inline-flex;align-items:center;gap:5px;}
-.cal-dot{display:inline-block;width:12px;height:8px;border-radius:3px;}
-.cal-dot.active{background:linear-gradient(115deg,var(--gold-bright),var(--gold-deep));}
-.cal-dot.paused{border:1px dashed rgba(246,241,230,0.45);}
-.cal-dot.ended{background:rgba(255,255,255,0.09);border:1px solid var(--border);}
-
-/* 选中赛季的操作卡。吸顶：全月纵向平铺后月历很长，翻到下面几个月里
-   点任意一条，反馈都在屏幕顶部；所以底色不能用原来的 4.5% 透明玻璃
-   （内容会从卡底穿过来），改成深色实底 + 模糊，状态色只做暖调渐变叠层。 */
-.season-focus{
-  position:sticky;top:10px;z-index:20;
-  margin:0 0 12px;
-  padding:14px 16px 15px;
-  border:1px solid var(--border);
-  border-radius:var(--radius);
-  background:linear-gradient(180deg,rgba(27,25,34,0.90) 0%,rgba(15,14,20,0.94) 100%);
-  backdrop-filter:blur(18px) saturate(1.3);
-  -webkit-backdrop-filter:blur(18px) saturate(1.3);
-  box-shadow:0 12px 32px -18px rgba(var(--shade),0.85);
-  transition:border-color .25s,background .25s;
-}
-.season-focus.active{
-  border-color:rgba(233,200,124,0.42);
-  background:linear-gradient(180deg,rgba(42,36,27,0.92) 0%,rgba(22,19,17,0.95) 100%);
-}
-.season-focus.paused{border-color:var(--border-bright);}
-.sf-hd{
-  display:flex;align-items:center;justify-content:space-between;
-  gap:10px;margin-bottom:7px;
-}
-.sf-status{
-  display:inline-flex;align-items:center;gap:6px;
-  font-family:var(--font-label);font-size:11px;letter-spacing:0.08em;
-}
-.sf-status i{width:6px;height:6px;border-radius:50%;flex-shrink:0;}
-.sf-status.active{color:var(--gold);}
-.sf-status.active i{background:var(--gold);box-shadow:0 0 8px var(--gold-glow);}
-.sf-status.paused{color:var(--paper-dim);}
-.sf-status.paused i{background:transparent;border:1px solid var(--paper-dim);}
-.sf-status.ended{color:var(--paper-mute);}
-.sf-status.ended i{background:var(--paper-mute);}
-.sf-matches{
-  font-family:var(--font-label);font-size:11px;letter-spacing:0.06em;
-  color:var(--paper-mute);white-space:nowrap;
-}
-.sf-matches b{
-  font-family:var(--font-display);font-weight:400;font-size:21px;line-height:1;
-  color:var(--gold);margin-right:3px;vertical-align:-2px;
-}
-.sf-name{
-  font-family:var(--font-serif);font-size:17px;font-weight:600;line-height:1.35;
-  color:var(--paper-bright);margin-bottom:4px;overflow-wrap:anywhere;
-}
-.sf-range{
-  font-family:var(--font-label);font-size:11.5px;letter-spacing:0.05em;
-  color:var(--paper-mute);
-}
-.sf-actions{display:flex;gap:9px;margin-top:13px;}
-.sf-btn{
-  flex:1 1 0;min-width:0;height:38px;padding:0 14px;
-  border-radius:999px;
+.op-state{display:inline-flex;align-items:center;gap:5px;}
+.op-state i{width:5px;height:5px;border-radius:50%;flex-shrink:0;}
+.op-state.active{color:var(--gold);}
+.op-state.active i{background:var(--gold);box-shadow:0 0 7px var(--gold-glow);}
+.op-state.paused{color:var(--paper-dim);}
+.op-state.paused i{background:transparent;border:1px solid var(--paper-dim);}
+.op-actions{display:flex;align-items:center;gap:7px;margin-left:auto;flex-shrink:0;}
+.op-btn{
+  height:38px;padding:0 14px;border-radius:999px;
   border:1px solid rgba(226,75,54,0.45);
   background:transparent;color:var(--vermilion);
-  font-family:var(--font-serif);font-size:13px;font-weight:700;letter-spacing:0.04em;
+  font-family:var(--font-serif);font-size:12.5px;font-weight:700;letter-spacing:0.04em;
   cursor:pointer;white-space:nowrap;
+  -webkit-tap-highlight-color:transparent;
   transition:background .2s,color .2s,border-color .2s,transform .15s;
 }
-.sf-btn:hover{background:var(--cinnabar);color:var(--paper-bright);border-color:var(--cinnabar);}
-.sf-btn:active{transform:scale(0.985);}
-.sf-btn.quiet{border-color:var(--border-bright);color:var(--paper-dim);font-weight:500;}
-.sf-btn.quiet:hover{background:var(--glass-2);color:var(--paper-bright);border-color:var(--border-bright);}
-.sf-btn.gold{border-color:rgba(233,200,124,0.45);color:var(--gold);}
-.sf-btn.gold:hover{background:rgba(233,200,124,0.16);color:var(--gold-bright);border-color:var(--gold);}
-.sf-btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+.op-btn:hover{background:var(--cinnabar);color:var(--paper-bright);border-color:var(--cinnabar);}
+.op-btn:active{transform:scale(0.97);}
+.op-btn.quiet{border-color:var(--border-bright);color:var(--paper-dim);font-weight:500;}
+.op-btn.quiet:hover{background:var(--glass-2);color:var(--paper-bright);border-color:var(--border-bright);}
+.op-btn.gold{border-color:rgba(233,200,124,0.45);color:var(--gold);}
+.op-btn.gold:hover{background:rgba(233,200,124,0.16);color:var(--gold-bright);border-color:var(--gold);}
+.op-btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
 
-/* 窄屏收紧：320px 下每列约 37px，单日条只有「N局」放得下名字让位 */
+/* 同一天多个赛季结束时的选择单（弹窗内） */
+.end-pick{display:flex;flex-direction:column;gap:8px;}
+.end-pick-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  width:100%;padding:12px 14px;text-align:left;
+  border:1px solid var(--border);border-radius:var(--radius-sm);
+  background:var(--paper-ghost);color:inherit;cursor:pointer;font:inherit;
+  transition:border-color .2s,background .2s;
+}
+.end-pick-row:hover{border-color:rgba(233,200,124,0.42);background:var(--glass-2);}
+.end-pick-row:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+.ep-main{min-width:0;display:flex;flex-direction:column;gap:3px;}
+.ep-name{font-family:var(--font-serif);font-size:14px;font-weight:600;color:var(--paper-bright);overflow-wrap:anywhere;}
+.ep-meta{font-family:var(--font-label);font-size:11px;letter-spacing:0.04em;color:var(--paper-mute);}
+.ep-go{flex-shrink:0;font-family:var(--font-serif);font-size:12px;font-weight:600;color:var(--gold);}
+
+/* 窄屏收紧 */
 @media(max-width:400px){
-  .cal-card{padding:13px 10px 10px;}
-  .cal-title{font-size:18px;}
-  .cal-week{padding:2px 0 3px;}
-  .cal-lanes{column-gap:2px;row-gap:2px;}
-  .cal-bar{padding:0 4px;gap:3px;}
-  .cal-bar-name{font-size:10.5px;}
-  .cal-bar-n{font-size:10px;}
-  .season-focus{top:8px;}
-  .sf-name{font-size:16px;}
-  .sf-btn{height:36px;}
+  .cal-card{padding:12px 10px 10px;}
+  .cal-month{font-size:19px;}
+  .cal-grid{grid-auto-rows:50px;}
+  .cal-cell{padding-top:4px;gap:2px;}
+  .op-row{padding:11px 12px;}
+  .op-btn{height:36px;padding:0 13px;}
 }
 @media(max-width:360px){
-  .season-cal{--cal-bar-h:21px;}
-  .cal-card{padding:12px 8px 9px;}
-  .cal-hd{padding:0 4px 8px;}
-  .cal-day{height:22px;}
-  .cal-day.today .cal-day-n{width:20px;height:20px;}
+  .cal-card{padding:11px 8px 9px;}
+  .cal-grid{grid-auto-rows:49px;}
+  .cal-dnum{width:26px;height:26px;flex-basis:26px;font-size:12.5px;}
+  .cal-month{font-size:18px;}
+  .cal-foot{padding-top:9px;}
 }
 
 /* 「当前赛季怎么办」选择框。
