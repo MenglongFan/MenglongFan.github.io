@@ -627,33 +627,203 @@ input{font-family:inherit;}
   font-family:var(--font-label);font-size:12px;letter-spacing:0.08em;
 }
 
-/* ---- 录入引导卡（「录入」页的主视图）---- */
-.entry-card{
-  padding:28px 22px 22px;
-  border-radius:var(--radius-lg);
-  border:1px solid var(--border);
-  background:var(--glass);
-  backdrop-filter:var(--glass-blur);
-  -webkit-backdrop-filter:var(--glass-blur);
+/* ---- 录入入口：一面鎏金战鼓（「录入」页唯一主行动）----
+   全页只做一件事：开录。不套卡片/图标/标题/说明，鼓面本身就是按钮。
+   几何全部从 --drum-d 推导（断点只改这一个变量）：
+   · 鼓钉在圆周上的位置 = rotate(i*15deg) + translateY(14px - 鼓径/2)；
+   · 鼓面文字按 0.35 × 鼓径缩放；
+   · 刻度环/弧光/光晕都挂在鼓外负 inset 上，不占布局，不影响命中区（pointer-events:none）。
+   常驻动效三层：刻度环 90s 慢转、弧光 16s 绕行、光晕 5.6s 呼吸 —— 只动 transform/opacity。
+   按下叠加击鼓三连：鼓面下压 + 鼓钉顺时针依次闪（studSpark，每颗延迟 14ms）+ 金波外扩。 */
+.standings.entry-stage{
+  --drum-d:208px;
+  display:flex;flex-direction:column;align-items:center;
+  padding:34px 0 30px;
+}
+.entry-wrap{
+  position:relative;
+  display:grid;place-items:center;
+}
+.drum-halo{
+  position:absolute;inset:-70px;border-radius:50%;
+  background:radial-gradient(closest-side,
+    rgba(233,200,124,.26) 0%, rgba(233,200,124,.08) 46%, transparent 72%);
+  pointer-events:none;
+  animation:drumBreath 5.6s ease-in-out infinite;
+  will-change:transform,opacity;
+}
+.entry-drum{
+  position:relative;z-index:1;
+  width:var(--drum-d);height:var(--drum-d);
+  padding:0;border-radius:50%;
+  border:1px solid rgba(233,200,124,.46);
+  background:
+    radial-gradient(110% 110% at 32% 24%,
+      rgba(246,227,180,.30) 0%, rgba(246,227,180,.05) 28%, transparent 48%),
+    radial-gradient(circle at 50% 48%, #2b2217 0%, #1c160f 42%, #0d0b0d 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255,243,214,.32),
+    inset 0 -18px 34px rgba(0,0,0,.55),
+    inset 0 0 0 6px rgba(233,200,124,.05),
+    0 26px 60px -20px rgba(0,0,0,.9),
+    0 0 46px -10px rgba(233,200,124,.35);
+  cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+  touch-action:manipulation;
+  user-select:none;-webkit-user-select:none;
+  font:inherit;color:inherit;
+  appearance:none;-webkit-appearance:none;
+  transition:transform .34s cubic-bezier(.22,1,.36,1), border-color .3s ease, box-shadow .3s ease;
+}
+/* 鼓沿内圈细线 */
+.entry-drum::before{
+  content:'';position:absolute;inset:9px;border-radius:50%;
+  border:1px solid rgba(233,200,124,.20);
+  pointer-events:none;
+}
+.entry-drum:hover{
+  transform:translateY(-3px) scale(1.025);
+  border-color:rgba(233,200,124,.8);
+  box-shadow:
+    inset 0 1px 1px rgba(255,243,214,.4),
+    inset 0 -18px 34px rgba(0,0,0,.5),
+    inset 0 0 0 6px rgba(233,200,124,.07),
+    0 30px 64px -20px rgba(0,0,0,.9),
+    0 0 64px -8px rgba(233,200,124,.55);
+}
+.entry-drum:active{transform:scale(.955);transition-duration:.1s;}
+.entry-drum:focus-visible{outline:2px solid var(--gold-bright);outline-offset:6px;}
+
+/* 鼓外：刻度环（48 格，慢转）+ 游走弧光（一段金弧绕鼓） */
+.drum-orbit{
+  position:absolute;inset:-24px;border-radius:50%;
+  pointer-events:none;
+}
+.drum-orbit::before{
+  content:'';position:absolute;inset:0;border-radius:50%;
+  background:repeating-conic-gradient(from 0deg,
+    rgba(233,200,124,.55) 0deg 0.55deg, transparent 0.55deg 7.5deg);
+  -webkit-mask:radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  mask:radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  opacity:.5;
+  animation:drumTicks 90s linear infinite;
+}
+.drum-orbit::after{
+  content:'';position:absolute;inset:14px;border-radius:50%;
+  background:conic-gradient(from 0deg,
+    transparent 0deg 232deg, rgba(233,200,124,.55) 292deg,
+    rgba(246,227,180,.95) 348deg, transparent 360deg);
+  -webkit-mask:radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1.4px));
+  mask:radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1.4px));
+  animation:drumArc 16s linear infinite;
+  will-change:transform;
+}
+
+/* 鼓钉：24 颗沿圆周均布，半径 = 鼓径/2 - 14px */
+.drum-rim{position:absolute;inset:0;pointer-events:none;}
+.drum-rim i{
+  position:absolute;left:calc(50% - 2.5px);top:calc(50% - 2.5px);
+  width:5px;height:5px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%, #F8E9C0 0%, #D9B05E 55%, #9C7830 100%);
+  box-shadow:0 1px 2px rgba(0,0,0,.6), 0 0 4px rgba(233,200,124,.25);
+  transform:rotate(calc(var(--i) * 15deg)) translateY(calc(14px - var(--drum-d) / 2));
+  opacity:.9;
+}
+
+/* 鼓面内容：战 + 细线 + 开始录入 */
+.drum-core{
+  position:relative;z-index:2;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  width:100%;height:100%;
+  pointer-events:none;
+}
+.drum-word{
+  font-family:var(--font-display);
+  font-size:calc(var(--drum-d) * .35);
+  line-height:.92;
+  background-image:linear-gradient(180deg, #FFF9EA 6%, #F6DFA6 46%, #D6AB55 94%);
+  -webkit-background-clip:text;background-clip:text;
+  color:transparent;-webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 3px 16px rgba(233,200,124,.38));
+  transition:filter .3s ease;
+  transform:translateY(2px);
+}
+.entry-drum:hover .drum-word{filter:drop-shadow(0 3px 22px rgba(246,227,180,.6));}
+.drum-rule{
+  width:26px;height:1px;margin:9px 0 10px;
+  background:linear-gradient(90deg, transparent, rgba(233,200,124,.8), transparent);
+}
+.drum-cta{
+  font-family:var(--font-serif);
+  font-size:13px;font-weight:600;line-height:1;
+  letter-spacing:.32em;padding-left:.32em;   /* 补偿末字字距，视觉居中 */
+  color:var(--gold-bright);
+  text-shadow:0 0 12px rgba(233,200,124,.35);
+  transition:color .25s ease, text-shadow .25s ease;
+}
+.entry-drum:hover .drum-cta{color:#FFF3D6;text-shadow:0 0 16px rgba(246,227,180,.65);}
+
+/* 击鼓（is-beat 只挂 1.1s）：鼓钉顺时针依次闪 + 双圈金波外扩 */
+.entry-drum.is-beat .drum-rim i{
+  animation:studSpark .68s ease calc(var(--i) * 14ms) both;
+}
+.drum-wave{
+  position:absolute;inset:0;border-radius:50%;
+  border:1.5px solid rgba(246,227,180,.85);
+  box-shadow:0 0 18px rgba(233,200,124,.5);
+  pointer-events:none;
+  animation:drumWave .78s cubic-bezier(.16,1,.3,1) forwards;
+}
+.drum-wave::after{
+  content:'';position:absolute;inset:-1.5px;border-radius:50%;
+  border:1px solid rgba(233,200,124,.7);
+  opacity:0;
+  animation:drumWave .92s .12s cubic-bezier(.16,1,.3,1) forwards;
+}
+
+/* 鼓下唯一一行说明：赛季 + 下一道门（房主密码） */
+.entry-hint{
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;
+  gap:6px 10px;
+  margin-top:30px;
+  font-family:var(--font-label);
+  font-size:12px;letter-spacing:.1em;line-height:1.5;
+  color:var(--paper-mute);
   text-align:center;
 }
-.entry-mark{
-  width:60px;height:60px;margin:0 auto 18px;
-  display:grid;place-items:center;
-  border-radius:18px;
-  border:1px solid rgba(233,200,124,0.28);
-  background:rgba(233,200,124,0.07);
-  color:var(--gold);
-  font-family:var(--font-display);font-size:26px;
+.entry-hint b{color:var(--gold);font-weight:600;}
+.entry-dot{
+  display:inline-block;width:3px;height:3px;border-radius:50%;
+  background:currentColor;opacity:.45;
 }
-.entry-title{
-  font-family:var(--font-display);
-  font-size:20px;letter-spacing:0.08em;color:var(--paper-bright);
-  margin-bottom:10px;
+
+@keyframes drumTicks{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+@keyframes drumArc{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+@keyframes drumBreath{
+  0%,100%{transform:scale(.93);opacity:.7;}
+  50%{transform:scale(1.06);opacity:1;}
 }
-.entry-desc{
-  font-size:13px;line-height:1.85;color:var(--paper-mute);
-  margin-bottom:22px;
+@keyframes drumWave{
+  from{transform:scale(1);opacity:.85;}
+  to{transform:scale(1.62);opacity:0;}
+}
+@keyframes studSpark{
+  0%,100%{filter:brightness(1);box-shadow:0 1px 2px rgba(0,0,0,.6), 0 0 4px rgba(233,200,124,.25);}
+  35%{filter:brightness(2.3);box-shadow:0 0 10px 2px rgba(246,227,180,.85);}
+}
+
+@media(max-width:400px){
+  .standings.entry-stage{--drum-d:188px;padding:26px 0 24px;}
+  .entry-hint{font-size:11.5px;margin-top:26px;}
+}
+@media(max-width:360px){
+  .standings.entry-stage{--drum-d:172px;}
+  .drum-cta{font-size:12px;}
+}
+@media(prefers-reduced-motion:reduce){
+  .drum-halo,.drum-orbit::before,.drum-orbit::after,
+  .entry-drum.is-beat .drum-rim i,.drum-wave,.drum-wave::after{animation:none;}
+  .entry-drum,.drum-word,.drum-cta{transition:none;}
 }
 
 /* ============ 骨架屏 ============ */

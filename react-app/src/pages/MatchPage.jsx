@@ -5,7 +5,56 @@ import { useAuth } from '../lib/auth'
 import { useAuthGate } from '../lib/authGate'
 import Avatar from '../components/Avatar'
 import PageHead from '../components/PageHead'
-import GoldButton from '../components/GoldButton'
+
+// 录入入口：一面鎏金战鼓。
+//
+// 「录入」页只有一个动作 —— 开录，之后才输房主密码、进录入弹窗。
+// 旧版是卡片 + 图标 + 标题 + 两行说明 + 通栏金按钮：说的比做的多。
+// 这版把整块压成一枚可击的鼓：
+//   · 鼓面即按钮，面内只有「战 / 开始录入」，其余说明全删；
+//   · 外圈一刻度环 + 一段游走弧光，常驻但很轻（只转 transform，留在合成层）；
+//   · 按下 = 击鼓：鼓面下压、24 颗鼓钉顺时针依次闪一遍、金波向外荡开；
+//   · 击完照旧走 ensureAuth（房主密码 → 录入弹窗），流程与提交体一字未改。
+//
+// 鼓径/鼓钉半径全部从 --drum-d 推导（CSS），换尺寸只改这一个变量。
+const DRUM_STUDS = Array.from({ length: 24 }, (_, i) => i)
+
+function EntryDrum({ seasonName, onStrike }) {
+  // 每次按下递增 key：金波节点重新挂载、动画从头播放；1.1s 后摘除。
+  const [beat, setBeat] = useState(0)
+  const timerRef = useRef(null)
+  useEffect(() => () => clearTimeout(timerRef.current), [])
+
+  const strike = () => {
+    setBeat((n) => n + 1)
+    clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => setBeat(0), 1100)
+    onStrike()
+  }
+
+  return (
+    <div className="entry-wrap">
+      <span className="drum-halo" aria-hidden="true" />
+      <button
+        type="button"
+        className={`entry-drum ${beat > 0 ? 'is-beat' : ''}`}
+        onClick={strike}
+        aria-label={`开始录入：为「${seasonName}」记录一局对局`}
+      >
+        <span className="drum-orbit" aria-hidden="true" />
+        <span className="drum-rim" aria-hidden="true">
+          {DRUM_STUDS.map((i) => <i key={i} style={{ '--i': i }} />)}
+        </span>
+        <span className="drum-core">
+          <span className="drum-word">战</span>
+          <span className="drum-rule" aria-hidden="true" />
+          <span className="drum-cta">开始录入</span>
+        </span>
+        {beat > 0 && <span className="drum-wave" key={beat} aria-hidden="true" />}
+      </button>
+    </div>
+  )
+}
 
 // 行内击杀数滚动控件（2026-12-16 录入 UI 改造）。
 // 只换录入形态：数值仍写回 order[].kill_count，仍由 addKill/removeKill 收口，
@@ -507,18 +556,13 @@ export default function MatchPage() {
         sub="拖拽排序淘汰顺序 · 标记存活 · 指定首亮（+1）"
       />
 
-      <section className="standings">
-        <div className="entry-card">
-          <div className="entry-mark">战</div>
-          <div className="entry-title">录入本局成绩</div>
-          <p className="entry-desc">
-            为「{season.name}」记录一局对局。<br />
-            需要先勾选本局到场的 5–10 人，再排出淘汰顺序。
-          </p>
-          <div className="cta">
-            <GoldButton onClick={() => ensureAuth('录入成绩', openEntry)}>开始录入</GoldButton>
-          </div>
-        </div>
+      <section className="standings entry-stage">
+        <EntryDrum seasonName={season.name} onStrike={() => ensureAuth('录入成绩', openEntry)} />
+        <p className="entry-hint">
+          为「<b>{season.name}</b>」记一局
+          <i className="entry-dot" aria-hidden="true" />
+          需房主密码
+        </p>
       </section>
     </>
   )
