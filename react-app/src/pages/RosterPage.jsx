@@ -1,15 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../lib/api'
-import gsap from 'gsap'
 import Avatar from '../components/Avatar'
 import PageHead from '../components/PageHead'
-import Magnet from '../bits/Magnet/Magnet'
 import { useAuth } from '../lib/auth'
-import { useAuthGate } from '../lib/authGate'
 
-// 花名册：一屏一张玩家卡（ADR 0022）。
-// 正面 = 身份 + 总积分；点击翻面 = 历史战绩 / 赛季积分极值 / 历史罚金 / 改名。
-// 统计全部由前端组合现有只读接口派生（不动 Worker），口径见 ADR 0022。
+// 花名册：真·跑马灯 —— 所有玩家卡排成一排无缝滚动（ADR 0022）。
+// 点任意卡 → 整排停下 + 该卡翻面；再点该卡 → 翻回 + 恢复滚动。
+// 正反面内容与统计口径见 ADR 0022；统计由前端组合现有只读接口派生（不动 Worker）。
 
 function deriveStats(players, seasons, standingsBySeason, contributions) {
   const map = {}
@@ -18,6 +15,7 @@ function deriveStats(players, seasons, standingsBySeason, contributions) {
     let totalScore = 0
     let survivalCount = 0
     let seasonsPlayed = 0
+    let championships = 0
     let best = null
     let worst = null
 
@@ -32,6 +30,16 @@ function deriveStats(players, seasons, standingsBySeason, contributions) {
       totalScore += row.total_score || 0
       survivalCount += row.survival_count || 0
 
+      // 极值与冠军次数只认已结束赛季：进行中/暂存的名次还没定稿。
+      // 其余统计（总局数/总积分/存活率）仍算全赛季。
+      if (s.status !== 'ended') continue
+      // 最高/最低积分与冠军次数都只在「7 人赛季」之间统计：人数不同的赛季
+      // 局数与积分结构不可比。判定依据赛季名的人数标记（如「7 人赛季六番战」），
+      // 去空格后匹配。
+      if (!s.name.replace(/\s+/g, '').includes('7人')) continue
+      // 冠军口径与积分榜 hero 卡一致：排序后的 standings[0]（同分按存活次数、id 决胜）。
+      // 不用 rank===1 —— 那样并列第一会被重复计次。
+      if (rows[0] && rows[0].id === p.id) championships += 1
       const score = row.total_score || 0
       if (!best || score > best.score) best = { season: s.name, score }
       if (!worst || score < worst.score) worst = { season: s.name, score }
@@ -42,6 +50,7 @@ function deriveStats(players, seasons, standingsBySeason, contributions) {
       totalMatches,
       totalScore,
       seasonsPlayed,
+      championships,
       survivalRate: totalMatches ? Math.round((survivalCount / totalMatches) * 100) : 0,
       best,
       worst,
@@ -53,7 +62,6 @@ function deriveStats(players, seasons, standingsBySeason, contributions) {
 
 export default function RosterPage() {
   const { showToast } = useAuth()
-  const ensureAuth = useAuthGate()
 
   const [players, setPlayers] = useState([])
   const [seasons, setSeasons] = useState([])
@@ -61,28 +69,17 @@ export default function RosterPage() {
   const [contributions, setContributions] = useState([])
   const [loaded, setLoaded] = useState(false)
 
-  const [index, setIndex] = useState(0)
-  const [flipped, setFlipped] = useState(false)
-  const [slideDir, setSlideDir] = useState(0)
-
-  const [editingId, setEditingId] = useState(null)
-  const [renameDraft, setRenameDraft] = useState('')
-  const [newName, setNewName] = useState('')
-
-  const stageRef = useRef(null)
-  // Escape 取消改名时，input 卸载会触发 onBlur → commitRename。setEditingId 是异步的，
-  // 那次 blur 的闭包仍拿着旧 id，会把「取消」误存成「保存」。用同步 ref 标记取消意图。
-  const cancelRenameRef = useRef(false)
+  // 跑马灯状态：paused = 整排停；flippedId = 当前翻面的玩家（两份副本同翻，视觉一致）
+  const [paused, setPaused] = useState(false)
+  const [flippedId, setFlippedId] = useState(null)
 
   const load = useCallback(async () => {
     try {
-      // 三个基础请求并发；每个赛季的 standings 再并发，单个失败不拖垮整页
       const [playerRows, seasonRows, summary] = await Promise.all([
         api('/api/players'),
         api('/api/seasons'),
         api('/api/prize-pool/summary'),
       ])
-
       const standingsResults = await Promise.all(
         seasonRows.map((s) =>
           api(`/api/standings?season_id=${s.id}`)
@@ -110,102 +107,23 @@ export default function RosterPage() {
     [players, seasons, standingsBySeason, contributions]
   )
 
-  // 人数变化（新增）时把游标夹回合法范围，避免定格在已不存在的卡片上
-  const safeIndex = players.length ? Math.min(index, players.length - 1) : 0
-  const current = players[safeIndex]
-  const stats = current ? statsById[current.id] : null
-
-  const go = useCallback((dir) => {
-    const n = players.length
-    if (n < 2) return
-    setIndex((i) => (i + dir + n) % n)
-    setFlipped(false)
-    setEditingId(null)
-    setSlideDir(dir)
-  }, [players.length])
-
-  // ← → 换人；输入框聚焦时不拦截，让方向键正常移动光标
-  useEffect(() => {
-    const onKey = (e) => {
-      const t = e.target
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return
-      if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1) }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); go(1) }
+  // 点卡：滚动中 → 停下并翻面；已停 → 再点同张翻回并恢复，点别张则换翻。
+  const onCardClick = (id) => {
+    if (!paused) {
+      setPaused(true)
+      setFlippedId(id)
+    } else if (flippedId === id) {
+      setFlippedId(null)
+      setPaused(false)
+    } else {
+      setFlippedId(id)
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [go])
-
-  // 换卡只动 transform/opacity，与翻面的 3d 变换分层（外层 viewport，内层 card）
-  useEffect(() => {
-    const el = stageRef.current
-    if (!el) return
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (reduce) {
-      gsap.set(el, { opacity: 1, x: 0 })
-      return
-    }
-    gsap.fromTo(
-      el,
-      { opacity: 0, x: slideDir * 34 },
-      { opacity: 1, x: 0, duration: 0.34, ease: 'power2.out', overwrite: true }
-    )
-  }, [safeIndex, slideDir])
-
-  const startRename = (p) => {
-    cancelRenameRef.current = false
-    setEditingId(p.id)
-    setRenameDraft(p.name)
   }
 
-  const commitRename = () => {
-    if (cancelRenameRef.current) {
-      cancelRenameRef.current = false
-      return
-    }
-    const id = editingId
-    const name = renameDraft.trim()
-    const orig = players.find((p) => p.id === id)
-    setEditingId(null)
-    if (!name || !orig || name === orig.name) return
-
-    ensureAuth('花名册管理', async () => {
-      try {
-        await api(`/api/player/${id}`, {
-          method: 'PUT',
-          auth: true,
-          body: JSON.stringify({ name }),
-        })
-        setPlayers((prev) => prev.map((p) => (p.id === id ? { ...p, name } : p)))
-        showToast('已更新', 'success')
-      } catch (e) {
-        showToast(e.message, 'error')
-      }
-    })
-  }
-
-  const add = () => {
-    const name = newName.trim()
-    if (!name) return
-    ensureAuth('花名册管理', async () => {
-      try {
-        await api('/api/player', {
-          method: 'POST',
-          auth: true,
-          body: JSON.stringify({ name }),
-        })
-        setNewName('')
-        // 新玩家排在末尾（created_at ASC），把游标直接指过去
-        const rows = await api('/api/players')
-        setPlayers(rows)
-        setIndex(rows.length - 1)
-        setFlipped(false)
-        showToast('已添加', 'success')
-      } catch (e) {
-        showToast(e.message, 'error')
-      }
-    })
-  }
+  // 无缝循环：渲染两份相同列表，track 位移 -50% 正好是一组宽度。
+  // 每张卡用 margin-right 造间距（不用 flex gap），这样两组之间是同一间距，循环无跳变。
+  const loop = players.length ? [...players, ...players] : []
+  const marqueeDuration = Math.max(players.length, 1) * 2.4
 
   return (
     <>
@@ -213,7 +131,7 @@ export default function RosterPage() {
         eyebrow="花名册"
         meta={`${players.length} 人`}
         title="参战名单"
-        sub="点卡片翻面看战绩 · ← → 换人"
+        sub="点卡片停下翻面 · 再点继续滚动"
         colors={['#F6E3B4', '#C9A44C', '#E9C87C', '#C9A44C', '#F6E3B4']}
       />
 
@@ -221,162 +139,94 @@ export default function RosterPage() {
         {!loaded && <div className="prize-empty">读取中…</div>}
 
         {loaded && players.length === 0 && (
-          <div className="prize-empty">花名册为空，添加玩家开始</div>
+          <div className="prize-empty">花名册为空，请在后台添加玩家</div>
         )}
 
         {loaded && players.length > 0 && (
-          <>
-            <div className="roster-carousel">
-              <button
-                className="carousel-arrow"
-                onClick={() => go(-1)}
-                disabled={players.length < 2}
-                aria-label="上一位玩家"
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M15 18l-6-6 6-6" />
-                </svg>
-              </button>
-
-              <div className="card-viewport" ref={stageRef}>
-                <div className={`roster-card${flipped ? ' is-flipped' : ''}`}>
-                  {/* 正面：身份 + 总积分。整面是翻面入口 */}
+          <div className="marquee-window">
+            <div
+              className={`marquee-track${paused ? ' is-paused' : ''}`}
+              style={{ '--marquee-duration': `${marqueeDuration}s` }}
+            >
+              {loop.map((p, i) => {
+                const st = statsById[p.id]
+                const flipped = flippedId === p.id
+                return (
+                  <div className="card-scene" key={`${p.id}-${i}`}>
                   <div
-                    className="card-face card-front"
+                    className={`roster-card${flipped ? ' is-flipped' : ''}`}
                     role="button"
-                    tabIndex={flipped ? -1 : 0}
-                    aria-hidden={flipped}
-                    aria-label={`${current.name}，点按翻面查看历史战绩`}
-                    onClick={() => setFlipped(true)}
+                    tabIndex={0}
+                    aria-label={`${p.name}${flipped ? ' 战绩，点击翻回并继续滚动' : '，点击停下并翻面看战绩'}`}
+                    aria-pressed={flipped}
+                    onClick={() => onCardClick(p.id)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault()
-                        setFlipped(true)
+                        onCardClick(p.id)
                       }
                     }}
                   >
-                    <div className="front-avatar-ring">
-                      <Avatar url={current.avatar_url} name={current.name} className="front-avatar" />
-                    </div>
-                    <div className="front-name">{current.name}</div>
-                    <div className="front-id">#{current.id} · 参赛 {stats.seasonsPlayed} 季</div>
-                    <div className="front-score">
-                      <span className="front-score-num">{stats.totalScore}</span>
-                      <span className="front-score-unit">总积分</span>
-                    </div>
-                    <div className="front-hint">点按翻面 · 查看历史战绩</div>
-                  </div>
-
-                  {/* 背面：跨季汇总 + 极值 + 罚金 + 改名 */}
-                  <div className="card-face card-back" aria-hidden={!flipped}>
-                    <div className="back-hd">
-                      <span className="back-title">历史战绩</span>
-                      <button
-                        className="back-return"
-                        onClick={() => setFlipped(false)}
-                        tabIndex={flipped ? 0 : -1}
-                        aria-label="翻回正面"
-                      >
-                        返回
-                      </button>
+                    {/* 正面：身份 + 总积分 */}
+                    <div className="card-face card-front" aria-hidden={flipped}>
+                      <div className="front-avatar-ring">
+                        <Avatar url={p.avatar_url} name={p.name} className="front-avatar" />
+                      </div>
+                      <div className="front-name">{p.name}</div>
+                      <div className="front-id">参赛 {st.seasonsPlayed} 季</div>
+                      <div className="front-score">
+                        <span className="front-score-num">{st.totalScore}</span>
+                        <span className="front-score-unit">总积分</span>
+                      </div>
+                      <div className="front-hint">点击停下看战绩</div>
                     </div>
 
-                    <div className="stat-grid">
-                      <div className="stat-cell">
-                        <span className="stat-label">总局数</span>
-                        <span className="stat-value">{stats.totalMatches}</span>
+                    {/* 背面：跨季汇总 + 极值 + 罚金 + 改名 */}
+                    <div className="card-face card-back" aria-hidden={!flipped}>
+                      <div className="back-hd">
+                        <span className="back-title">历史战绩</span>
+                        <span className="back-tip">再点继续</span>
                       </div>
-                      <div className="stat-cell">
-                        <span className="stat-label">存活率</span>
-                        <span className="stat-value">{stats.survivalRate}%</span>
-                      </div>
-                      <div className={`stat-cell extreme${stats.best ? '' : ' empty'}`}>
-                        <span className="stat-label">最高赛季</span>
-                        <span className="stat-value gold">
-                          {stats.best ? stats.best.score : '—'}
-                        </span>
-                        <span className="stat-sub">{stats.best ? stats.best.season : '暂无记录'}</span>
-                      </div>
-                      <div className={`stat-cell extreme${stats.worst ? '' : ' empty'}`}>
-                        <span className="stat-label">最低赛季</span>
-                        <span className="stat-value">{stats.worst ? stats.worst.score : '—'}</span>
-                        <span className="stat-sub">{stats.worst ? stats.worst.season : '暂无记录'}</span>
-                      </div>
-                    </div>
 
-                    <div className="back-fine">
-                      <span>历史罚金</span>
-                      <strong>{stats.fine} 元</strong>
-                    </div>
+                      <div className="stat-grid">
+                        <div className="stat-cell">
+                          <span className="stat-label">总局数</span>
+                          <span className="stat-value">{st.totalMatches}</span>
+                        </div>
+                        <div className="stat-cell">
+                          <span className="stat-label">存活率</span>
+                          <span className="stat-value">{st.survivalRate}%</span>
+                        </div>
+                        <div className={`stat-cell extreme${st.best ? '' : ' empty'}`}>
+                          <span className="stat-label">最高赛季</span>
+                          <span className="stat-value gold">{st.best ? st.best.score : '—'}</span>
+                          <span className="stat-sub">{st.best ? st.best.season : '暂无记录'}</span>
+                        </div>
+                        <div className={`stat-cell extreme${st.worst ? '' : ' empty'}`}>
+                          <span className="stat-label">最低赛季</span>
+                          <span className="stat-value">{st.worst ? st.worst.score : '—'}</span>
+                          <span className="stat-sub">{st.worst ? st.worst.season : '暂无记录'}</span>
+                        </div>
+                      </div>
 
-                    <div className="back-foot">
-                      {editingId === current.id ? (
-                        <input
-                          className="back-rename-input"
-                          autoFocus
-                          value={renameDraft}
-                          aria-label={`${current.name} 的新名字`}
-                          onChange={(e) => setRenameDraft(e.target.value)}
-                          onBlur={commitRename}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') e.target.blur()
-                            else if (e.key === 'Escape') {
-                              cancelRenameRef.current = true
-                              e.target.blur()
-                            }
-                          }}
-                        />
-                      ) : (
-                        <button
-                          className="back-rename"
-                          onClick={() => startRename(current)}
-                          tabIndex={flipped ? 0 : -1}
-                        >
-                          改名字
-                        </button>
-                      )}
+                      <div className="back-bottom">
+                        <div className="back-champion">
+                          <span className="back-label">赛季冠军</span>
+                          <strong>{st.championships} 次</strong>
+                        </div>
+                        <div className="back-fine">
+                          <span className="back-label">历史罚金</span>
+                          <strong>{st.fine} 元</strong>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </div>
-
-              <button
-                className="carousel-arrow"
-                onClick={() => go(1)}
-                disabled={players.length < 2}
-                aria-label="下一位玩家"
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M9 18l6-6-6-6" />
-                </svg>
-              </button>
+                  </div>
+                )
+              })}
             </div>
-
-            <div className="carousel-count" aria-live="polite">
-              {safeIndex + 1} / {players.length}
-            </div>
-          </>
-        )}
-
-        <div className="addbox">
-          <label className="addbox-label">添加新玩家</label>
-          <div className="addbox-row">
-            <input
-              className="addbox-input"
-              value={newName}
-              placeholder="输入名字"
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') add() }}
-            />
-            <Magnet
-              padding={36}
-              magnetStrength={5}
-              style={{ position: 'relative', display: 'inline-block', flexShrink: 0 }}
-            >
-              <button className="btn btn-primary" onClick={add}>添加</button>
-            </Magnet>
           </div>
-        </div>
+        )}
       </section>
     </>
   )
