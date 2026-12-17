@@ -457,14 +457,16 @@ function SeasonDetail({ season, standings }) {
                             <span className={`stamp ${d.is_survivor ? 'alive' : 'dead'}`}>
                               {d.is_survivor ? '存' : '亡'}
                             </span>
-                            {d.is_first_reveal ? (
-                              <span className="stamp reveal" title="本局最先亮将（+1 分）">亮</span>
-                            ) : null}
-                            {d.kill_count > 0 ? (
-                              <span className="stamp kill" title={`本局击杀 ${d.kill_count} 次（+${d.kill_count} 分）`}>
-                                杀{d.kill_count}
-                              </span>
-                            ) : null}
+                            {/* 与积分榜 PlayerDetail 同口径：亮/杀恒渲染，无值时 ghost 占位保槽宽，
+                                避免局号与名次随印章数量漂移。 */}
+                            <span
+                              className={`stamp reveal${d.is_first_reveal ? '' : ' ghost'}`}
+                              title={d.is_first_reveal ? '本局最先亮将（+1 分）' : undefined}
+                            >亮</span>
+                            <span
+                              className={`stamp kill${d.kill_count > 0 ? '' : ' ghost'}`}
+                              title={d.kill_count > 0 ? `本局击杀 ${d.kill_count} 次（+${d.kill_count} 分）` : undefined}
+                            >杀{d.kill_count > 0 ? d.kill_count : 0}</span>
                             {matchNoById.has(d.id) && (
                               <span className="d-no">第 {matchNoById.get(d.id)} 局</span>
                             )}

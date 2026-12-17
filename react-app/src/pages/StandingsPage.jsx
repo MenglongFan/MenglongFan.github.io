@@ -39,14 +39,17 @@ function PlayerDetail({ playerId, open, details }) {
                   <span className={`stamp ${d.is_survivor ? 'alive' : 'dead'}`}>
                     {d.is_survivor ? '存' : '亡'}
                   </span>
-                  {d.is_first_reveal ? (
-                    <span className="stamp reveal" title="本局最先亮将（+1 分）">亮</span>
-                  ) : null}
-                  {d.kill_count > 0 ? (
-                    <span className="stamp kill" title={`本局击杀 ${d.kill_count} 次（+${d.kill_count} 分）`}>
-                      杀{d.kill_count}
-                    </span>
-                  ) : null}
+                  {/* 亮/杀两枚可选印章恒渲染，无值时 ghost 隐藏但保留槽宽 ——
+                      条件渲染会让后面的「第 N 局」随印章数量左右漂移，右侧名次被 space-between 带着动。
+                      占位内容用「杀0」而非空串，与「杀1」同宽；不写死像素宽度，窄屏沿用既有自适应规则。 */}
+                  <span
+                    className={`stamp reveal${d.is_first_reveal ? '' : ' ghost'}`}
+                    title={d.is_first_reveal ? '本局最先亮将（+1 分）' : undefined}
+                  >亮</span>
+                  <span
+                    className={`stamp kill${d.kill_count > 0 ? '' : ' ghost'}`}
+                    title={d.kill_count > 0 ? `本局击杀 ${d.kill_count} 次（+${d.kill_count} 分）` : undefined}
+                  >杀{d.kill_count > 0 ? d.kill_count : 0}</span>
                   {/* 局号与赛季页明细同口径：日期只到分钟，同分钟两局靠它区分。
                       旧 Worker 不返回 match_no，判空后不渲染，保持原样。 */}
                   {d.match_no != null ? (

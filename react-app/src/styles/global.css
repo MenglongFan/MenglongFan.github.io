@@ -595,6 +595,13 @@ input{font-family:inherit;}
   border:1px solid rgba(87,192,138,0.42);
   font-variant-numeric:tabular-nums;
 }
+/* 亮/杀的透明占位（ADR 0018）：保留 flex 项及其真实槽宽，只隐去视觉。
+   不用 display:none —— 那样后续局号/名次会左移，正是要修的漂移。
+   不用 visibility:hidden —— 那会让 title 在空白区域仍可 hover 命中，误导;
+   用 opacity:0 + pointer-events:none，槽宽不变且不响应交互。 */
+.detail-row .stamp.ghost{
+  opacity:0;pointer-events:none;
+}
 .detail-row .d-left{display:flex;align-items:center;gap:7px;min-width:0;}
 /* 存亡章 + 局号 打包成一组：宽屏时和日期并排，窄屏时整组留在第一行、日期换到第二行
    （竖排规则唯一来源：文件底部 @media(max-width:400px)） */
