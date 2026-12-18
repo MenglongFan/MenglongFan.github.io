@@ -11,7 +11,8 @@ import { useAuth } from '../lib/auth'
 function deriveStats(players, seasons, standingsBySeason, contributions) {
   const map = {}
   for (const p of players) {
-    let totalMatches = 0
+    let totalMatches = 0 // 仅作存活率分母，不再单独渲染
+    let killCount = 0
     let totalScore = 0
     let survivalCount = 0
     let seasonsPlayed = 0
@@ -25,7 +26,7 @@ function deriveStats(players, seasons, standingsBySeason, contributions) {
       const row = rows.find((r) => r.id === p.id)
       if (!row) continue
 
-      // 背面战绩全部只按「7 人场」统计：总局数/存活率/总积分/极值/冠军次数，
+      // 背面战绩全部只按「7 人场」统计：击杀数/存活率/总积分/极值/冠军次数，
       // 人数不同的赛季局数与积分结构不可比。判定依据赛季名的人数标记
       // （如「7 人赛季六番战」），去空格后匹配。
       // 历史罚金是唯一全赛季口径 —— 真实支出，不挑赛季。
@@ -34,6 +35,7 @@ function deriveStats(players, seasons, standingsBySeason, contributions) {
 
       seasonsPlayed += 1
       totalMatches += row.match_count || 0
+      killCount += row.total_kills || 0
       survivalCount += row.survival_count || 0
       totalScore += row.total_score || 0
       // 冠军口径与积分榜 hero 卡一致：排序后的 standings[0]（同分按存活次数、id 决胜）。
@@ -47,6 +49,7 @@ function deriveStats(players, seasons, standingsBySeason, contributions) {
     const fine = contributions.find((c) => c.id === p.id)?.total_amount || 0
     map[p.id] = {
       totalMatches,
+      killCount,
       totalScore,
       seasonsPlayed,
       championships,
@@ -193,8 +196,8 @@ export default function RosterPage() {
 
                       <div className="stat-grid">
                         <div className="stat-cell">
-                          <span className="stat-label">总局数</span>
-                          <span className="stat-value">{st.totalMatches}</span>
+                          <span className="stat-label">击杀数</span>
+                          <span className="stat-value">{st.killCount}</span>
                         </div>
                         <div className="stat-cell">
                           <span className="stat-label">存活率</span>

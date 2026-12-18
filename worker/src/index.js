@@ -503,7 +503,8 @@ export default {
           `SELECT p.id, p.name, p.avatar_url,
                   SUM(mr.score) as total_score,
                   COUNT(mr.id) as match_count,
-                  SUM(mr.is_survivor) as survival_count
+                  SUM(mr.is_survivor) as survival_count,
+                  COALESCE(SUM(mr.kill_count), 0) as total_kills
              FROM match_results mr
              JOIN players p ON mr.player_id = p.id
              JOIN matches m ON mr.match_id = m.id

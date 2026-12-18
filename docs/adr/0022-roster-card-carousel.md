@@ -30,11 +30,16 @@
    `GET /api/players` + `GET /api/seasons` + `GET /api/prize-pool/summary`，
    再对每季并发 `GET /api/standings?season_id=N`，前端派生每人统计。
 4. **统计口径**：
-   - **背面战绩全部只按「7 人场」统计**（2026-12-17 用户定稿）：总局数 / 存活率 /
+   - **背面战绩全部只按「7 人场」统计**（2026-12-17 用户定稿）：击杀数 / 存活率 /
      总积分 / 最高最低赛季积分 / 冠军次数，都只认**已结束**（`status='ended'`）的
      「7 人赛季」——人数不同的赛季局数与积分结构不可比，判定依据赛季名的人数标记
      （去空格后含「7人」，如「7 人赛季六番战」）。跑马灯排序用的就是这份总积分，
      随之同口径。
+   - **击杀数取数**（2026-12-18 变更）：原「总局数」格改为击杀数。`kill_count`
+     在逐局明细 `match_results`，standings 原本没有——为取它**破例改 Worker**：
+     standings SQL 加 `COALESCE(SUM(mr.kill_count), 0) as total_kills`，前端读
+     `row.total_kills`，零新增请求。存活率分母仍用 `match_count`（不再单独渲染）。
+     备选「前端逐玩家×逐赛季拉 `/details` 聚合」被否：请求数涨到几十、赛季越多越慢。
    - 赛季冠军次数：冠军 = 该季 `standings[0]`（与积分榜 hero 卡同一定义；
      同分按 `survival_count`、`id` 决胜）。不用 `rank===1` —— 并列第一会被重复计次。
      无新增请求，复用 `standingsBySeason`。
