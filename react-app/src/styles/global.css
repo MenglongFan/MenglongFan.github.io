@@ -1867,38 +1867,60 @@ input{font-family:inherit;}
    - cursor:pointer + 下面那行小字 —— 双击本身不可见，总得给点提示。 */
 .prize-total{
   text-align:center;
-  padding:20px 0 18px;
   position:relative;
   cursor:pointer;
-  border-radius:var(--radius);
   -webkit-tap-highlight-color:transparent;
   user-select:none;-webkit-user-select:none;
   touch-action:manipulation;
-  transition:background .2s ease;
 }
-.prize-total:hover{background:var(--glass);}
 .prize-total:focus-visible{outline:2px solid var(--gold);outline-offset:4px;}
-.prize-total::after{
-  content:'';position:absolute;bottom:0;left:20%;right:20%;height:1px;
-  background:linear-gradient(90deg, transparent, var(--gold), transparent);
-  opacity:0.3;
+
+/* 总额牌匾：单层，金属质感数字 + 静态金晕 + 一次斜向扫光。
+   旧版是「背光板 + 金额卡」两层堆叠，底层被上层盖住只剩错位边框 —— 是瑕疵不是光。
+   现在光来自三处：卡面顶部径向光、四层 box-shadow、数字的金属渐变。 */
+.prize-vault{
+  padding:22px 16px 18px;
+  border-radius:var(--radius-lg);
+  overflow:hidden;
+  background:
+    radial-gradient(ellipse 78% 62% at 50% -18%,rgba(233,200,124,0.16),transparent 70%),
+    linear-gradient(180deg,#191610,#0d0c11);
+  border:1px solid rgba(233,200,124,0.46);
+  box-shadow:
+    0 0 34px rgba(233,200,124,0.15),
+    0 18px 40px -8px rgba(var(--shade),0.65),
+    inset 0 1px 0 rgba(255,235,180,0.14),
+    inset 0 0 26px rgba(233,200,124,0.07);
 }
+/* 扫光带：斜向、一次性、只动 transform。落在球群入场将结束时触发。 */
+.prize-vault::after{
+  content:'';position:absolute;top:-60%;left:-60%;width:42%;height:220%;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(255,244,210,0.18) 35%,rgba(255,255,255,0.32) 50%,rgba(255,244,210,0.18) 65%,transparent);
+  transform:rotate(18deg) translateX(-280%);
+}
+.prize-vault.enter::after{animation:vault-sweep 1.1s cubic-bezier(.2,.8,.2,1) 1.6s 1 both;}
+@keyframes vault-sweep{to{transform:rotate(18deg) translateX(620%);}}
 .prize-total .label{
   font-family:var(--font-label);
-  font-size:12px;color:var(--paper-mute);
-  letter-spacing:0.2em;
-  margin-bottom:8px;
+  font-size:12px;color:var(--gold-deep);
+  letter-spacing:0.26em;
+  margin-bottom:6px;
 }
 .prize-total .amount{
   font-family:var(--font-display);
-  font-size:52px;line-height:1;
-  color:var(--gold);
-  text-shadow:0 0 30px var(--gold-glow);
+  font-size:52px;line-height:1.05;
   display:inline-flex;align-items:baseline;
+  filter:drop-shadow(0 0 18px rgba(233,200,124,0.35));
+}
+/* 数字本体的金属渐变：五段金，从高光到暗部再回一点亮，像金属反光而非纯色字。 */
+.prize-total .amount .digits{
+  background:linear-gradient(180deg,#FFF6DB 0%,#F6E3B4 30%,#E9C87C 55%,#C9A44C 78%,#F2DCA2 100%);
+  -webkit-background-clip:text;background-clip:text;
+  color:transparent;
 }
 .prize-total .amount .yuan{
   font-size:24px;margin-left:4px;
-  color:var(--gold-deep);opacity:0.75;
+  color:var(--gold);
 }
 /* 双击的可见提示：双击是个没有外观的交互，不写一行字没人会去试 */
 .prize-hint{
@@ -1921,7 +1943,7 @@ input{font-family:inherit;}
 }
 
 .prize-section{margin-top:0;}
-/* 贡献榜 / 慈善捐赠：**上下两块整宽面板**，不分屏、也不看断点。
+/* 罚金缴纳记录 / 慈善捐赠：**上下两块整宽面板**，不分屏、也不看断点。
    曾经用 `@media (min-width:900px)` 并排两栏，动机是省高度：慈善捐赠摞上去会让
    这一页多出 154px，而奖池页的既有约束是「不出现滚动条」。
    但那个断点其实**从来没有按预期生效过**：`.app` 是 `max-width:560px`（内容 520px），
@@ -1987,22 +2009,101 @@ input{font-family:inherit;}
 }
 .prize-section-title .count{color:var(--gold);flex-shrink:0;}
 
-.contribution-list{display:flex;flex-direction:column;gap:2px;}
+/* ---------- 8 球同台 ----------
+   慈善球永远第一行、七个玩家球上三下四，各行居中。
+   球径由 JSX 注入 --size（罚金组内按金额归一化 46~84px，慈善固定 88px）；
+   --delay 控制错峰、--drop 控制下落起点。 */
+.orb-stage{display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:6px;}
+.orb-row{display:flex;justify-content:center;align-items:flex-end;gap:14px;width:100%;flex-wrap:wrap;}
+.orb-wrap{
+  width:var(--size);flex:0 0 auto;cursor:pointer;position:relative;
+  animation:orb-drop 1.35s both;animation-delay:var(--delay);
+  -webkit-tap-highlight-color:transparent;
+}
+.orb{
+  width:var(--size);height:var(--size);border-radius:50%;overflow:hidden;
+  border:1px solid rgba(226,75,54,0.5);background:var(--card);
+  box-shadow:0 10px 26px rgba(var(--shade),0.55),inset 0 1px 0 rgba(255,255,255,0.12);
+  transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .18s cubic-bezier(.2,.8,.2,1);
+}
+.orb img{width:100%;height:100%;object-fit:cover;display:block;}
+.orb-wrap.charity .orb{
+  border-color:rgba(233,200,124,0.72);
+  box-shadow:0 12px 30px rgba(var(--shade),0.6),inset 0 1px 0 rgba(255,255,255,0.18),0 0 26px rgba(233,200,124,0.22);
+  display:grid;place-items:center;
+  background:radial-gradient(circle at 34% 26%,rgba(233,200,124,0.46),rgba(11,11,17,0.96) 70%);
+}
+.orb-word{
+  font-family:var(--font-serif);font-size:calc(var(--size) * .25);
+  letter-spacing:0.04em;color:var(--gold-bright);
+}
+.orb-wrap:hover .orb{transform:translateY(-2px) scale(1.03);}
+.orb-wrap:active .orb{transform:translateY(0) scale(0.98);}
+.orb-wrap:focus-visible{outline:2px solid var(--gold-bright);outline-offset:3px;border-radius:50%;}
+.orb-name{display:block;margin-top:5px;font-size:12px;color:var(--paper-bright);text-align:center;white-space:nowrap;}
+.orb-amt{display:block;font-family:var(--font-display);font-size:12px;color:var(--gold);text-align:center;}
+/* 重力下落 → 三段递减弹跳；只用 transform/opacity，元素始终留在正常文档流，
+   高度护栏量到的高度不随动画逐帧变（ADR 0009）。 */
+@keyframes orb-drop{
+  0%  {transform:translateY(var(--drop));opacity:0;animation-timing-function:cubic-bezier(.55,.05,.8,.4);}
+  45% {transform:translateY(0);opacity:1;animation-timing-function:cubic-bezier(.2,.75,.3,1);}
+  58% {transform:translateY(-34px);animation-timing-function:cubic-bezier(.55,.05,.8,.4);}
+  70% {transform:translateY(0);animation-timing-function:cubic-bezier(.2,.75,.3,1);}
+  80% {transform:translateY(-12px);animation-timing-function:cubic-bezier(.55,.05,.8,.4);}
+  88% {transform:translateY(0);animation-timing-function:cubic-bezier(.2,.75,.3,1);}
+  94% {transform:translateY(-4px);animation-timing-function:cubic-bezier(.55,.05,.8,.4);}
+  100%{transform:translateY(0);}
+}
+/* 三个操作：录入/记录灰边次按钮，支取金色实心主按钮。一个系统、两种权重。 */
+.prize-actions{margin-top:20px;padding-top:16px;border-top:1px solid var(--hairline);}
+.prize-actions-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.prize-actions-row .btn{min-height:44px;}
+/* GoldButton 渲染成 .btn.btn-cta.btn-gold，这里只管布局，金色渐变由 .btn-gold 负责 */
+.prize-actions > .btn-cta{display:block;width:100%;min-height:44px;margin-top:10px;}
+.prize-actions .btn:hover{transform:translateY(-2px);}
+.prize-actions .btn:active{transform:translateY(0);}
+
+/* 罚金缴纳记录 / 慈善捐赠：**账册条目，不是榜单行**。
+   旧版每行带 1/2/3 名次、前三名还分金银铜配色，一眼是「谁排第几」——
+   但这里记的只是「谁缴了多少」，没有名次可争。名次列与配色分级整体删掉。
+   点线是账册/收据的行线语言：把「谁」和「多少」连成一笔账，
+   而不是把人排成一列；两端对齐之后也不再需要名次来定位。
+   两块共用行骨架，只靠印章区分语义：罚金「付」朱砂，捐赠「捐」鎏金。 */
+.contribution-list{display:flex;flex-direction:column;gap:0;}
 .contribution-item{
   display:flex;align-items:center;gap:10px;
   padding:8px 4px;
-  transition:all .2s;
+  border-bottom:1px solid var(--hairline);
+  cursor:pointer;
+  transition:background .2s ease;
+  animation:ledger-drop .42s cubic-bezier(.22,.8,.3,1) both;
 }
-.contribution-item:hover{background:var(--glass);border-radius:var(--radius-sm);padding:8px 8px;}
-.contrib-rank{
-  width:20px;text-align:center;
-  font-family:var(--font-display);font-size:14px;
-  color:var(--paper-mute);
-  flex-shrink:0;
+.contribution-item:last-child{border-bottom:0;}
+.contribution-item:hover{background:var(--glass);border-radius:var(--radius-sm);}
+.contribution-item:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:var(--radius-sm);}
+/* 一次性入场：从上方 24px 落到账册位置。
+   transform 而非 position —— 元素留在文档流里，高度护栏（ADR 0009）量到的
+   高度不随动画逐帧变，否则页面会抖。无弹跳、不循环：落定即止，不像抽奖球。 */
+@keyframes ledger-drop{
+  from{transform:translateY(-24px);opacity:0;}
+  to{transform:translateY(0);opacity:1;}
 }
-.contribution-item:nth-child(1) .contrib-rank{color:var(--gold);}
-.contribution-item:nth-child(2) .contrib-rank{color:var(--paper-dim);}
-.contribution-item:nth-child(3) .contrib-rank{color:var(--vermilion);}
+/* 缴讫小印：18px 方章，只是语义标记，不参与金额比较。
+   读屏忽略由 JSX 的 aria-hidden 负责，不会把「付」「捐」念进人名。 */
+.contrib-seal{
+  width:18px;height:18px;flex-shrink:0;
+  display:grid;place-items:center;
+  font-family:var(--font-label);font-size:10px;line-height:1;
+  color:var(--cinnabar-bright);
+  border:1px solid rgba(226,75,54,0.36);
+  border-radius:3px;
+  background:rgba(226,75,54,0.07);
+}
+.donation-rows .contrib-seal{
+  color:var(--gold-bright);
+  border-color:rgba(233,200,124,0.34);
+  background:rgba(233,200,124,0.08);
+}
 .contrib-avatar{
   width:24px;height:24px;border-radius:50%;
   overflow:hidden;
@@ -2012,13 +2113,33 @@ input{font-family:inherit;}
 }
 .contrib-avatar img{width:100%;height:100%;object-fit:cover;}
 .contrib-name{
-  flex:1;min-width:0;font-size:14px;font-weight:600;color:var(--paper-bright);
+  flex:0 1 auto;min-width:0;font-size:14px;font-weight:600;color:var(--paper-bright);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-.contrib-amount{font-family:var(--font-display);font-size:18px;color:var(--gold);flex-shrink:0;}
+/* 引导点线吃掉姓名与金额之间的余宽。margin-bottom 让线落在文字基线附近，
+   视觉上像「写在横线上」；min-width 保底，窄屏先牺牲线再牺牲名字。 */
+.contrib-leader{
+  flex:1 1 12px;min-width:12px;height:0;
+  border-bottom:1px dashed rgba(233,200,124,0.22);
+  margin-bottom:4px;
+  transition:border-color .2s ease;
+}
+.contrib-amount{
+  font-family:var(--font-display);font-size:18px;color:var(--gold);
+  flex-shrink:0;white-space:nowrap;
+  transition:transform .2s ease,color .2s ease;
+}
+/* 「元」降为小字、靠右上贴着数字：收据的写法，也让金额整体更窄，
+   给姓名和点线留宽度。 */
+.contrib-unit{
+  font-family:var(--font-label);font-size:11px;font-style:normal;
+  color:var(--gold-deep);margin-left:3px;
+}
+.contribution-item:hover .contrib-leader{border-color:rgba(233,200,124,0.5);}
+.contribution-item:hover .contrib-amount{transform:translateY(-1px);color:var(--gold-bright);}
 
 /* ---------- 慈善捐赠 ----------
-   与贡献榜共用 .contribution-item 的行骨架（头像 + 名字 + 金额），只多一枚称谓胶囊。
+   与罚金缴纳记录共用 .contribution-item 的账册行骨架，只多一枚称谓胶囊。
    称谓是**累计捐赠额的纯派生量**，不是独立数据 —— 后端算好塞在 donors[].title 里，
    前端只管画，不在本地重复一遍金额阈值。 */
 .donor-title{
@@ -2036,6 +2157,36 @@ input{font-family:inherit;}
 /* 不再 flex:1 —— 那个是给并排时的 430px 窄栏写的；两块榜改成上下整宽之后，
    弹性拉伸会把两个按钮拉到各占半屏，比「支取奖池」还抢眼。给个舒适宽度就够。 */
 .donate-actions .btn{flex:0 0 auto;min-width:120px;}
+
+/* ---------- 玩家明细（点击账册行） ----------
+   累计额取 summary 聚合值，逐笔列表来自两份公开接口的前端筛选。
+   这里只负责把「总额 + 构成」摊开，不做编辑。 */
+.player-detail{padding:2px 0;}
+.pd-head{display:flex;align-items:center;gap:12px;margin-bottom:16px;}
+.pd-avatar{
+  width:42px;height:42px;border-radius:50%;overflow:hidden;flex-shrink:0;
+  border:1px solid var(--border-bright);background:var(--paper-ghost);
+}
+.pd-avatar img{width:100%;height:100%;object-fit:cover;}
+.pd-avatar .avatar-placeholder{width:100%;height:100%;display:grid;place-items:center;}
+.pd-who{min-width:0;}
+.pd-name{font-size:17px;font-weight:600;color:var(--paper-bright);}
+.pd-note{margin-top:3px;font-size:11.5px;letter-spacing:.08em;color:var(--paper-mute);}
+.pd-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px;}
+.pd-stat{padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--glass);}
+.pd-stat span{display:block;font-size:11px;letter-spacing:.1em;color:var(--paper-mute);}
+.pd-stat b{display:block;margin-top:5px;font-family:var(--font-display);font-size:19px;color:var(--gold);}
+.pd-list-title{
+  font-size:11.5px;letter-spacing:.14em;color:var(--paper-mute);
+  margin:14px 0 6px;padding-bottom:5px;border-bottom:1px solid var(--hairline);
+}
+.pd-list{display:flex;flex-direction:column;}
+.pd-item{display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid var(--hairline);font-size:12.5px;}
+.pd-item:last-child{border-bottom:0;}
+.pd-when{flex-shrink:0;font-size:11px;letter-spacing:.04em;color:var(--paper-mute);}
+.pd-desc{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--paper-dim);}
+.pd-amount{flex-shrink:0;font-family:var(--font-display);font-size:14px;color:var(--gold);}
+.pd-truncated{margin-top:12px;font-size:11px;letter-spacing:.04em;color:var(--gold-deep);}
 
 /* 捐赠记录弹窗里的一条 = 一笔捐赠 */
 .donation-list{display:flex;flex-direction:column;gap:8px;}

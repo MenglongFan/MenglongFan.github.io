@@ -12,6 +12,16 @@ import CountUp from '../components/CountUp'
 // 让「加载更多」真的会出现在只有几十笔的场景里，而不是永远够用、永远测不到。
 const DONATION_PAGE = 50
 
+// 头像球入场的错峰步长（ms）。用 transform 落位，不改文档流高度 ——
+// 高度护栏（ADR 0009）量的是正常流高度，动画期间不能让它跟着抖。
+const DROP_STEP = 70
+// 球的直径区间。金额在**罚金组内**归一化到这个区间；慈善球固定 CHARITY_SIZE，
+// 不参与归一化 —— 捐赠额（可到几百）与罚金（十几到几十）差一个量级，
+// 混在一起会把所有罚金球压成小点。
+const ORB_MIN = 46
+const ORB_MAX = 84
+const CHARITY_SIZE = 88
+
 function WithdrawForm({ submitRef }) {
   const [amount, setAmount] = useState('')
   const [desc, setDesc] = useState('')
@@ -176,6 +186,58 @@ function Bill({ open, closing, items, total, balance, loading, onClose }) {
   )
 }
 
+/**
+ * 点击账册行后的玩家明细。
+ *
+ * 逐笔数据不新增接口：复用已有的公开接口（流水 100 笔 / 捐赠 200 笔）在前端按
+ * player_id 筛。两个接口都不带 player 过滤参数，为一个弹窗改后端契约不值得。
+ * 代价是超出上限时看不到更早的记录，所以到顶要明确写出来 —— 不能让「只看到
+ * 一部分」被读成「全部历史」。累计额仍取 summary 的聚合值，不从筛出来的
+ * 逐笔重算，避免上限把总额截小。
+ */
+function PlayerDetailBody({ player, fines, donates, fineTotal, donationTotal, truncated }) {
+  return (
+    <div className="player-detail">
+      <div className="pd-head">
+        <Avatar url={player.avatar_url} name={player.name} className="pd-avatar" />
+        <div className="pd-who">
+          <div className="pd-name">{player.name}</div>
+          <div className="pd-note">累计缴纳与捐赠 · 逐笔</div>
+        </div>
+      </div>
+      <div className="pd-stats">
+        <div className="pd-stat"><span>累计罚金</span><b>{fineTotal}元</b></div>
+        <div className="pd-stat"><span>累计捐赠</span><b>{donationTotal}元</b></div>
+      </div>
+      <div className="pd-list-title">罚金逐笔</div>
+      {fines.length ? (
+        <div className="pd-list">
+          {fines.map((t) => (
+            <div className="pd-item" key={t.id}>
+              <span className="pd-when">{fmtWhen(t.created_at)}</span>
+              <span className="pd-desc">{t.season_name || '赛季罚金'}</span>
+              <span className="pd-amount">{t.amount}元</span>
+            </div>
+          ))}
+        </div>
+      ) : <div className="prize-empty">暂无罚金记录</div>}
+      <div className="pd-list-title">捐赠逐笔</div>
+      {donates.length ? (
+        <div className="pd-list">
+          {donates.map((d) => (
+            <div className="pd-item" key={d.id}>
+              <span className="pd-when">{fmtWhen(d.created_at)}</span>
+              <span className="pd-desc">{donationNote(d.description) || '慈善捐赠'}</span>
+              <span className="pd-amount">+{d.amount}元</span>
+            </div>
+          ))}
+        </div>
+      ) : <div className="prize-empty">暂无捐赠记录</div>}
+      {truncated && <div className="pd-truncated">仅显示最近记录，更早的请查看奖池流水</div>}
+    </div>
+  )
+}
+
 export default function PrizePage() {
   const { showToast, setModalContent, closeModal, confirmAction } = useAuth()
   const ensureAuth = useAuthGate()
@@ -207,7 +269,7 @@ export default function PrizePage() {
   }
   useEffect(() => { load() }, [])
 
-  // 榜单区的高度护栏：两块榜的行数随人数增长，而这一页的约束是「不出现滚动条」。
+  // 记录区的高度护栏：两块记录的行数随人数增长，而这一页的约束是「不出现滚动条」。
   // 实测 1440×900：3 行正好卡满，第 4 行就把整页顶出滚动条（超 15px），7 人满员超 141px；
   // 390×844 窄屏本来也滚 8px。护栏让超出的部分在区内滚、页面本身永不滚。
   // 完整原理与实测数据在 lib/useHeightGuard.js。
@@ -393,6 +455,51 @@ export default function PrizePage() {
     }
   }
 
+  // 账册行点击：按 player_id 从两份公开列表里筛出这个人的逐笔。
+  // 先挂「读取中」，数据到齐再整份重设 —— setModalContent 存的是已创建的元素，
+  // 先建后塞不会更新（捐赠列表那处踩过，见 renderDonationList 注释）。
+  // token 防竞态：关闭弹窗或连点别人时，先前那次请求回来不能把弹窗又顶开。
+  const detailToken = useRef(0)
+  const openPlayerDetail = async (player) => {
+    const token = ++detailToken.current
+    const close = () => { detailToken.current++; closeModal() }
+    setModalContent(player.name,
+      <div className="prize-empty">读取中...</div>,
+      <button className="btn btn-ghost" onClick={close}>关闭</button>)
+    try {
+      const [txRes, donRes] = await Promise.all([
+        api('/api/prize-pool/transactions?limit=100'),
+        api('/api/prize-pool/donations?limit=200'),
+      ])
+      if (token !== detailToken.current) return
+      const pid = String(player.id)
+      const fines = (txRes.transactions || []).filter(
+        (t) => String(t.player_id) === pid && t.type === 'fine'
+      )
+      const donates = (donRes.donations || []).filter(
+        (d) => String(d.player_id) === pid
+      )
+      // 累计额取 summary 的聚合值，不从筛出的逐笔重算 —— 100/200 的上限会把总额截小
+      const fineTotal = (data.contributions || []).find((c) => String(c.id) === pid)?.total_amount ?? 0
+      const donationTotal = (data.donors || []).find((d) => String(d.id) === pid)?.total_amount ?? 0
+      const truncated = (txRes.transactions || []).length >= 100 || (donRes.donations || []).length >= 200
+      setModalContent(
+        `${player.name} · 缴纳明细`,
+        <PlayerDetailBody
+          player={player}
+          fines={fines}
+          donates={donates}
+          fineTotal={fineTotal}
+          donationTotal={donationTotal}
+          truncated={truncated}
+        />,
+        <button className="btn btn-ghost" onClick={close}>关闭</button>
+      )
+    } catch (e) {
+      if (token === detailToken.current) showToast(e.message, 'error')
+    }
+  }
+
   // 收起：先播动画，播完再卸载（直接卸载就没有「收回去」的过程了）
   const closeBill = () => {
     if (billTimer.current) clearTimeout(billTimer.current)
@@ -450,24 +557,71 @@ export default function PrizePage() {
   const donors = data.donors || []
   const donationTotal = data.donation_total || 0
 
+  // 球径：罚金组内线性归一化。组内只有一人或金额全同时取中值，
+  // 不能让 t 的分母为 0；金额大的球大，只在同一组内有意义。
+  const fineAmounts = contributions.map((c) => c.total_amount)
+  const fineMin = fineAmounts.length ? Math.min(...fineAmounts) : 0
+  const fineMax = fineAmounts.length ? Math.max(...fineAmounts) : 0
+  const orbSize = (amount) => {
+    const t = fineMax === fineMin ? 0.5 : (amount - fineMin) / (fineMax - fineMin)
+    return Math.round(ORB_MIN + t * (ORB_MAX - ORB_MIN))
+  }
+
+  // 单个球。刻意写成函数而非组件：定义在页面函数体里的组件每次 render 都是新类型，
+  // React 会卸载重挂、动画跟着重播。这里只是生成元素，直接调用即可。
+  // 点击仍走原来的 openPlayerDetail / openDonationList —— 弹窗逻辑一个字没改。
+  const renderOrb = (player, index, kind) => {
+    const isCharity = kind === 'charity'
+    const size = isCharity ? CHARITY_SIZE : orbSize(player.total_amount)
+    // 慈善球排第一，delay 0；玩家球按列表顺序错峰，从 1 起。
+    const delay = index * DROP_STEP
+    // 落地起点随序号变化，避免 8 颗球像复制粘贴；取模不会越飘越远。
+    const drop = 460 + (index % 4) * 34
+    return (
+      <div
+        key={isCharity ? 'charity' : player.id}
+        className={`orb-wrap${isCharity ? ' charity' : ''}`}
+        style={{ '--size': `${size}px`, '--delay': `${delay}ms`, '--drop': `-${isCharity ? 520 : drop}px` }}
+        role="button"
+        tabIndex={0}
+        aria-label={isCharity
+          ? '慈善捐赠，查看捐赠榜'
+          : `${player.name}，累计缴纳 ${player.total_amount} 元，查看明细`}
+        onClick={() => isCharity ? openDonationList() : openPlayerDetail(player)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            isCharity ? openDonationList() : openPlayerDetail(player)
+          }
+        }}
+      >
+        <div className="orb">
+          {isCharity
+            ? <span className="orb-word" aria-hidden="true">慈善</span>
+            : <Avatar url={player.avatar_url} name={player.name} />}
+        </div>
+        <span className="orb-name">{isCharity ? '慈善捐赠' : player.name}</span>
+        <span className="orb-amt">{isCharity ? `${donationTotal} 元` : `${player.total_amount}元`}</span>
+      </div>
+    )
+  }
+
   return (
     <>
       <PageHead
         eyebrow="奖池"
         meta={`${contributions.length} 人 · ${recent_transactions.length} 笔`}
-        title="奖池明细"
-        sub="末尾三名罚金 + 自愿捐赠 · 跨赛季滚存"
+        title="贡献有据，逐笔可查"
+        sub={`${contributions.length} 人罚金 · ${donors.length} 笔慈善捐赠 · 跨赛季滚存`}
       />
 
       <section className="standings">
-        {/* 余额这块既是「现在多少钱」，也是打开流水的入口：双击弹账单。
-            为什么不做成按钮：下面已经有「支取奖池」了，再摞一个按钮又丑又抢眼；
-            而余额是这一页唯一的主角，双击它最自然。
-            代价是双击不可见，所以下面挂一行小字提示，另外给键盘留 Enter/Space。
-            两个细节：user-select:none 否则双击会顺手选中「30元」并高亮；
-            touch-action:manipulation 否则手机上双击会触发缩放、dblclick 不派发。 */}
+        {/* 余额 = 单层牌匾：金属质感数字 + 静态金晕 + 一次斜向扫光。
+            保留双击弹流水（金额是这一页的主角，下面已经有支取按钮，不再摞一个）。
+            user-select:none 否则双击会选中数字；touch-action:manipulation
+            否则手机上双击触发缩放、dblclick 不派发。 */}
         <div
-          className="prize-total"
+          className="prize-total prize-vault enter"
           role="button"
           tabIndex={0}
           aria-label={`公共基金池 ${current_balance} 元，双击查看流水`}
@@ -477,87 +631,39 @@ export default function PrizePage() {
           }}
         >
           <div className="label">公共基金池</div>
-          <div className="amount">
-            <CountUp to={current_balance || 0} from={0} duration={1.2} />
-            <span className="yuan">元</span>
-          </div>
-          {/* 「总金额体现在奖池中」的落点：余额是罚金 + 捐赠的合计。
-              不给这一行拆分，房主就分不清这 30 元里有多少是捐的 —— 而捐赠是
-              「谁掏过钱」的唯一凭据，混在总数里等于白捐。为 0 时不占位置。 */}
-          {donationTotal > 0 && (
-            <div className="prize-split">其中慈善捐赠 {donationTotal} 元</div>
-          )}
+          <div className="amount"><span className="digits"><CountUp to={current_balance || 0} from={0} duration={1.2} /></span><span className="yuan">元</span></div>
+          {donationTotal > 0 && <div className="prize-split">其中慈善捐赠 {donationTotal} 元</div>}
           <div className="prize-hint">双击查看流水</div>
         </div>
 
-        {/* 两块榜上下排（整宽）。曾经 ≥900px 并排两栏，是为了省高度 —— 慈善捐赠
-            摞上去会让页面多出 154px，而这一页的约束是「不出现滚动条」。
-            但并排把每栏压到 ~430px：捐赠那栏一出现称谓胶囊，金额就被顶到边缘、
-            和名字贴在一起，两块榜的条目数还一高一低，看着像没排过版。
-            现在上下排、各自独占整宽，行距更松；多出的高度靠收紧区块间距补回一部分。
-            窄屏行为不变（本来也是上下排）。 */}
+        {/* 8 颗球同台：慈善球永远第一行，七个玩家球上三下四。
+            三行各自的顺序即落体顺序；transform 落位不改文档流高度，
+            高度护栏（ADR 0009）量到的高度不随动画逐帧变。 */}
         <div className="prize-boards height-guard" ref={boardsRef}>
           <div className="prize-section">
             <div className="prize-section-title">
-              <span>贡献榜</span>
-              <span className="count">{contributions.length} 人</span>
+              <span>罚金缴纳 · 慈善捐赠</span>
+              <span className="count">{contributions.length + 1} 球 · 球越大贡献越多</span>
             </div>
-            {contributions.length > 0 ? (
-              <div className="contribution-list">
-                {contributions.map((c, i) => (
-                  <div className="contribution-item" key={c.id}>
-                    <span className="contrib-rank">{i + 1}</span>
-                    <Avatar url={c.avatar_url} name={c.name} className="contrib-avatar" />
-                    <span className="contrib-name">{c.name}</span>
-                    <span className="contrib-amount">{c.total_amount}元</span>
-                  </div>
-                ))}
-              </div>
-            ) : <div className="prize-empty">暂无贡献记录</div>}
+            <div className="orb-stage">
+              <div className="orb-row">{renderOrb({ id: 'charity', name: '慈善捐赠', total_amount: donationTotal }, 0, 'charity')}</div>
+              <div className="orb-row">{contributions.slice(0, 3).map((c, i) => renderOrb(c, i + 1, 'player'))}</div>
+              <div className="orb-row">{contributions.slice(3).map((c, i) => renderOrb(c, i + 4, 'player'))}</div>
+            </div>
           </div>
 
-          {/* 慈善捐赠：和贡献榜上下相邻，但**是另一张榜**。
-              罚金是「输了交钱」、捐赠是「自愿掏钱」，语义相反 —— 排进同一个名次序列
-              等于把「被罚最多」和「最慷慨」当成同一件事。
-              用词跟 CONTEXT.md 的词条走（慈善捐赠 / 捐赠称谓）：叫「慈善奖金」会把这笔钱
-              说成一份奖金，而 ADR 0010 的全部理由正是「捐赠不是奖金、只是进同一个池子」。
-              称谓由后端按终身累计额派生（阈值只在 worker 里存一份），前端不重复一遍：
-              两份阈值迟早会改歪，而且改的那天一定只改一边。 */}
-          <div className="prize-section">
-            <div className="prize-section-title">
-              <span>慈善捐赠</span>
-              <span className="count">{donationTotal} 元 · {donors.length} 人</span>
+          {/* 三个操作回到页面，主次分层：录入/记录用灰边次按钮，支取用金色实心主按钮。
+              全部沿用原有 handler —— 鉴权、表单、删除、流水一个字没改。 */}
+          <div className="prize-actions">
+            <div className="prize-actions-row">
+              <button className="btn btn-ghost" onClick={openDonate}>录入捐赠</button>
+              <button className="btn btn-ghost" onClick={openDonationList}>捐赠记录</button>
             </div>
-            {donors.length > 0 ? (
-              <div className="contribution-list">
-                {donors.map((d) => (
-                  <div className="contribution-item" key={d.id}>
-                    <Avatar url={d.avatar_url} name={d.name} className="contrib-avatar" />
-                    <span className="contrib-name">{d.name}</span>
-                    {d.title && <span className="donor-title">{d.title}</span>}
-                    <span className="contrib-amount">{d.total_amount}元</span>
-                  </div>
-                ))}
-              </div>
-            ) : <div className="prize-empty">还没有人捐赠</div>}
-
-            {/* 主操作（录入）用实心、次操作（查记录）用灰边，一行只有一个视觉重点。
-                不做成通栏：整页的通栏主行动是底下的「支取奖池」，再摞一条就分不出主次了。
-                也不再 flex:1 —— 那是给 430px 窄栏写的，整宽下会把两个按钮拉到各占半屏。 */}
-            <div className="donate-actions">
-              <button className="btn btn-primary" onClick={openDonate}>录入捐赠</button>
-              {donors.length > 0 && (
-                <button className="btn btn-ghost" onClick={openDonationList}>捐赠记录</button>
-              )}
-            </div>
+            {current_balance > 0 && (
+              <GoldButton variant="gold" onClick={openWithdraw}>支取奖池</GoldButton>
+            )}
           </div>
         </div>
-
-        {current_balance > 0 && (
-          <div className="cta">
-            <GoldButton variant="gold" onClick={openWithdraw}>支取奖池</GoldButton>
-          </div>
-        )}
       </section>
 
       <Bill
